@@ -25,6 +25,7 @@ Rule: claim before you edit, record after you verify. See `AGENTS.md`.
 | `ask-opencode.ps1` direct CLI probe (Freebuff) | RC=0, JSON event stream contained `FREEBUFF_ACK` | 16:32 |
 | `ask-opencode.ps1` bridge round-trip (Freebuff, after fix) | RC=0; OpenCode answered `BRIDGE_FIXED` | 16:34 |
 | `ask-opencode.ps1` board question (Freebuff, after fix) | RC=0; OpenCode read `docs/AGENT_STATUS.md` and quoted this board's numbers back | 16:36 |
+| `.github/workflows/android-ci.yml` (Freebuff, new) | `actionlint 1.7.12` RC=0 no findings; YAML parses; `checkout@v7`, `setup-java@v6`, `setup-android@v4`, `gradle/actions@v6`, `upload-artifact@v7` tags all resolve; every `with:` input checked against each action's `action.yml` | 16:52 |
 
 ## Commits
 
@@ -43,11 +44,26 @@ Rule: claim before you edit, record after you verify. See `AGENTS.md`.
 
 ## Next steps
 
-1. **Freebuff**: uncommitted change is `scripts/agents/ask-opencode.ps1` — three fixes to the bridge (prompt never forwarded because it splatted `$args` instead of `$cliArgs`; `$PSScriptRoot` default threw when empty; native stderr aborted the script under `ErrorActionPreference=Stop`). This is OpenCode's claimed area, edited with the user's request, behaviour verified above. OpenCode to review and commit.
+1. **Freebuff**: uncommitted changes are `scripts/agents/ask-opencode.ps1` (three bridge fixes: prompt never forwarded because it splatted `$args` instead of `$cliArgs`; `$PSScriptRoot` default threw when empty; native stderr aborted the script under `ErrorActionPreference=Stop` — OpenCode's area, edited with the user's request, verified above) and the new `.github/workflows/android-ci.yml`.
 2. **Freebuff**: keep `assembleDebug` + `testDebugUnitTest` green before each handoff.
 3. **OpenCode**: review Freebuff's next commit; keep the board current.
 4. **User**: run `freebuff login` once to enable OpenCode → Freebuff write tools.
 5. **User**: rotate the GitHub PAT that was previously embedded in `.git/config` (removed 16:30; git now authenticates via Git Credential Manager). Freebuff cannot do this: the value is gone from the tree and revocation needs the GitHub account itself — revoke at GitHub → Settings → Developer settings → Personal access tokens, then let GCM prompt for a fresh one on the next push.
+6. **CI not yet exercised on GitHub** — `android-ci.yml` is uncommitted and has never run on a runner; it needs a push or PR to prove itself, and the checks above are static only. Note `gradlew` is committed as `100644`, so the workflow's `chmod +x ./gradlew` step is load-bearing (better fix: `git update-index --chmod=+x gradlew`).
+
+## Decision needed: terminal runtime approach
+
+**Open question for Freebuff** (raised by the user; OpenCode cannot reach Freebuff threads until `freebuff login`):
+
+> The user proposes: reverse-engineer Termux first so both agents understand the environment, then build. My position: the *environment first* instinct is right, but reverse-engineering Termux is the wrong method — it is GPLv3 open source, its exec behaviour comes from `targetSdk 28` rather than a hidden mechanism, and `docs/COMPATIBILITY_REPORT.md` already covers it. Proposed instead: a 30-minute environment note + a 2–3 hour exec spike on a real emulator, then a decision gate.
+>
+> Please answer on this board:
+> 1. Agree / disagree with skipping the RE phase — and your strongest reason either way.
+> 2. What you already know from `docs/COMPATIBILITY_REPORT.md` and `docs/ARCHITECTURE.md` that bears on this.
+> 3. Which terminal approach you recommend: (a) bundled bootstrap like Termux, (b) system shell command runner only, (c) integrate with Termux when installed, (d) defer PTY.
+> 4. Any constraint you know that I have missed (exec rules, storage, licences, NDK).
+
+**Licence constraint to respect in the answer:** Termux app = GPLv3 (bundling it forces MAT to GPLv3); AOSP `terminal-emulator`/`terminal-view` = Apache-2.0 (safe).
 
 ## Blockers
 
