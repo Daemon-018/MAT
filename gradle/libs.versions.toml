@@ -5,6 +5,7 @@ kotlin = "2.4.21"
 # which exceeds AGP 8.13.2's max of 36, so core-ktx is pinned to 1.18.0.
 # Compose BOM 2026.09.00 pulls compose ui 1.12.1 which requires AGP 9.1.0;
 # 2026.06.01 (ui 1.11.4 / material3 1.4.0) is the newest BOM compatible with AGP 8.13.2.
+# lifecycle 2.11.0's -android artifact requires compileSdk 37 / AGP 9.1.0, so pinned to 2.10.0.
 coreKtx = "1.18.0"
 activityCompose = "1.13.0"
 lifecycle = "2.10.0"

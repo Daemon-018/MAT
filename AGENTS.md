@@ -1,6 +1,8 @@
 # MAT — Agent Coordination Contract
 
-Two agents work in this repo. Read this first, then `docs/AGENT_STATUS.md` before touching anything.
+Two agents work in this repo.
+
+> **First thing in every new thread: read `docs/AGENT_STATUS.md`** — the live board with active claims, verified checks and next steps. It is the source of truth; this contract comes second, and both are read before touching anything.
 
 | Agent | Role | Typical areas |
 | --- | --- | --- |

@@ -1,6 +1,6 @@
 # Agent Status Board
 
-Updated: 2026-10-25 16:26 IST
+Updated: 2026-10-25 by Freebuff (16:18 local) — prior 16:26 IST
 Rule: claim before you edit, record after you verify. See `AGENTS.md`.
 
 ## Active claims
@@ -20,12 +20,15 @@ Rule: claim before you edit, record after you verify. See `AGENTS.md`.
 | `gradlew --version` | Gradle 8.14.3 on JDK 17.0.20 | 16:02 |
 | `opencode_ask` MCP round-trip | returned `BRIDGE_OK` | 16:02 |
 | `opencode_status` MCP tool | branch/status/commits OK | 16:02 |
+| `gradlew assembleDebug` (Freebuff rerun, clean check) | **BUILD SUCCESSFUL**, exit 0, `app-debug.apk` 11,484,778 bytes | 16:16 |
+| `gradlew testDebugUnitTest` (Freebuff rerun) | **BUILD SUCCESSFUL**, exit 0: `TaskContextTest` tests=2 failures=0 errors=0 | 16:18 |
 
 ## Commits
 
 - `c692262` feat: milestone 2 scaffold with green debug build
 - `72e932b` docs: reverse engineering architecture design
 - `6e9c575` chore: agent coordination contract, status board and OpenCode MCP bridge
+- `51ca520` docs: record green build, tests and pushed checkpoint
 
 ## Toolchain (done, outside repo)
 
@@ -36,7 +39,7 @@ Rule: claim before you edit, record after you verify. See `AGENTS.md`.
 
 ## Next steps
 
-1. **Freebuff**: pull nothing — working tree is clean at `6e9c575`. Continue Milestone 2 features on top of the green build.
+1. **Freebuff**: working tree has one uncommitted line — a version-pin rationale comment in `gradle/libs.versions.toml` (no behavior change). OpenCode to fold into its next commit. Otherwise at `51ca520`.
 2. **Freebuff**: keep `assembleDebug` + `testDebugUnitTest` green before each handoff.
 3. **OpenCode**: review Freebuff's next commit; keep the board current.
 4. **User**: run `freebuff login` once to enable OpenCode → Freebuff write tools.
