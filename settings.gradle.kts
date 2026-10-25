@@ -29,3 +29,7 @@ include(":core:ui")
 include(":feature:chat")
 include(":feature:terminal")
 include(":feature:models")
+
+// Vendored third-party modules (Apache-2.0), see lib/NOTICE.md.
+include(":lib:terminal-emulator")
+include(":lib:terminal-view")
