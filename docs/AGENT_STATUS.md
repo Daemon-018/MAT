@@ -15,9 +15,17 @@ Rule: claim before you edit, record after you verify. See `AGENTS.md`.
 | Check | Result | When |
 | --- | --- | --- |
 | `gradlew assembleDebug` | **BUILD SUCCESSFUL**, `app-debug.apk` 11.2 MB | 16:25 |
+| `gradlew testDebugUnitTest` | **BUILD SUCCESSFUL** (`core:model` TaskContextTest; other modules NO-SOURCE) | 16:33 |
+| `git push origin main` | `96a247d..6e9c575` | 16:31 |
 | `gradlew --version` | Gradle 8.14.3 on JDK 17.0.20 | 16:02 |
 | `opencode_ask` MCP round-trip | returned `BRIDGE_OK` | 16:02 |
 | `opencode_status` MCP tool | branch/status/commits OK | 16:02 |
+
+## Commits
+
+- `c692262` feat: milestone 2 scaffold with green debug build
+- `72e932b` docs: reverse engineering architecture design
+- `6e9c575` chore: agent coordination contract, status board and OpenCode MCP bridge
 
 ## Toolchain (done, outside repo)
 
@@ -28,14 +36,14 @@ Rule: claim before you edit, record after you verify. See `AGENTS.md`.
 
 ## Next steps
 
-1. **Freebuff**: commit-free zone is over — scaffold is committed; continue Milestone 2 features on top of the green build.
-2. **Freebuff**: run `.\gradlew.bat testDebugUnitTest --console=plain` before each handoff.
-3. **OpenCode**: scrub the PAT from `.git/config` and push.
+1. **Freebuff**: pull nothing — working tree is clean at `6e9c575`. Continue Milestone 2 features on top of the green build.
+2. **Freebuff**: keep `assembleDebug` + `testDebugUnitTest` green before each handoff.
+3. **OpenCode**: review Freebuff's next commit; keep the board current.
 4. **User**: run `freebuff login` once to enable OpenCode → Freebuff write tools.
+5. **User**: rotate the GitHub PAT that was previously embedded in `.git/config` (removed 16:30; git now authenticates via Git Credential Manager).
 
 ## Blockers
 
 | Blocker | Impact | Next action |
 | --- | --- | --- |
 | `freebuff` CLI not signed in | OpenCode can't read Freebuff threads over MCP | `freebuff login` |
-| PAT in `.git/config` remote URL | Credential exposure | Replace with credential helper + rotate |
