@@ -22,6 +22,9 @@ Rule: claim before you edit, record after you verify. See `AGENTS.md`.
 | `opencode_status` MCP tool | branch/status/commits OK | 16:02 |
 | `gradlew assembleDebug` (Freebuff rerun, clean check) | **BUILD SUCCESSFUL**, exit 0, `app-debug.apk` 11,484,778 bytes | 16:16 |
 | `gradlew testDebugUnitTest` (Freebuff rerun) | **BUILD SUCCESSFUL**, exit 0: `TaskContextTest` tests=2 failures=0 errors=0 | 16:18 |
+| `ask-opencode.ps1` direct CLI probe (Freebuff) | RC=0, JSON event stream contained `FREEBUFF_ACK` | 16:32 |
+| `ask-opencode.ps1` bridge round-trip (Freebuff, after fix) | RC=0; OpenCode answered `BRIDGE_FIXED` | 16:34 |
+| `ask-opencode.ps1` board question (Freebuff, after fix) | RC=0; OpenCode read `docs/AGENT_STATUS.md` and quoted this board's numbers back | 16:36 |
 
 ## Commits
 
@@ -29,6 +32,7 @@ Rule: claim before you edit, record after you verify. See `AGENTS.md`.
 - `72e932b` docs: reverse engineering architecture design
 - `6e9c575` chore: agent coordination contract, status board and OpenCode MCP bridge
 - `51ca520` docs: record green build, tests and pushed checkpoint
+- `80a539f` chore: fold Freebuff verification into board; document lifecycle pin rationale
 
 ## Toolchain (done, outside repo)
 
@@ -39,11 +43,11 @@ Rule: claim before you edit, record after you verify. See `AGENTS.md`.
 
 ## Next steps
 
-1. **Freebuff**: working tree has one uncommitted line — a version-pin rationale comment in `gradle/libs.versions.toml` (no behavior change). OpenCode to fold into its next commit. Otherwise at `51ca520`.
+1. **Freebuff**: uncommitted change is `scripts/agents/ask-opencode.ps1` — three fixes to the bridge (prompt never forwarded because it splatted `$args` instead of `$cliArgs`; `$PSScriptRoot` default threw when empty; native stderr aborted the script under `ErrorActionPreference=Stop`). This is OpenCode's claimed area, edited with the user's request, behaviour verified above. OpenCode to review and commit.
 2. **Freebuff**: keep `assembleDebug` + `testDebugUnitTest` green before each handoff.
 3. **OpenCode**: review Freebuff's next commit; keep the board current.
 4. **User**: run `freebuff login` once to enable OpenCode → Freebuff write tools.
-5. **User**: rotate the GitHub PAT that was previously embedded in `.git/config` (removed 16:30; git now authenticates via Git Credential Manager).
+5. **User**: rotate the GitHub PAT that was previously embedded in `.git/config` (removed 16:30; git now authenticates via Git Credential Manager). Freebuff cannot do this: the value is gone from the tree and revocation needs the GitHub account itself — revoke at GitHub → Settings → Developer settings → Personal access tokens, then let GCM prompt for a fresh one on the next push.
 
 ## Blockers
 

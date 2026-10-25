@@ -3,12 +3,21 @@
 #        .\scripts\agents\ask-opencode.ps1 -Prompt "Fix the failing test" -Auto
 param(
     [Parameter(Mandatory = $true)][string]$Prompt,
-    [string]$Workdir = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path,
+    [string]$Workdir,
     [string]$Session,
     [switch]$Auto
 )
 
 $ErrorActionPreference = 'Stop'
+
+# $PSScriptRoot can be empty depending on how the script is launched; fall back to
+# the invocation path so the default workdir still resolves to the repo root.
+if (-not $Workdir) {
+    $scriptRoot = $PSScriptRoot
+    if (-not $scriptRoot) { $scriptRoot = Split-Path -Parent $MyInvocation.MyCommand.Path }
+    if (-not $scriptRoot) { throw 'Cannot determine script directory; pass -Workdir explicitly.' }
+    $Workdir = (Resolve-Path (Join-Path $scriptRoot '..\..')).Path
+}
 
 function Find-OpenCodeCli {
     if ($env:OPENCODE_CLI -and (Test-Path $env:OPENCODE_CLI)) { return $env:OPENCODE_CLI }
@@ -41,7 +50,19 @@ Get-ChildItem Env: | Where-Object { $_.Name -like 'OPENCODE*' -or $_.Name -eq 'A
 
 try {
     Push-Location $Workdir
-    & $cli @args 2>&1 | Out-String -Stream
+    # OpenCode writes progress logs to stderr; with ErrorActionPreference=Stop a
+    # native command's stderr would abort the whole script, so relax it here.
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        # Convert merged error records to plain text so PowerShell does not prepend a
+        # NativeCommandError banner to every run (it writes logs to stderr).
+        & $cli @cliArgs 2>&1 | ForEach-Object {
+            if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.ToString() } else { "$_" }
+        } | Out-String -Stream
+    } finally {
+        $ErrorActionPreference = $prevEap
+    }
 } finally {
     Pop-Location
     foreach ($k in $saved.Keys) { Set-Item "Env:$k" $saved[$k] }
