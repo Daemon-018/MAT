@@ -1,9 +1,11 @@
 package com.monarch.mat
 
 import com.monarch.mat.agents.AgentHarness
+import com.monarch.mat.agents.AgentMessageBus
 import com.monarch.mat.agents.FinOpsDecision
 import com.monarch.mat.agents.FinOpsGuard
 import com.monarch.mat.agents.FinOpsPolicy
+import com.monarch.mat.agents.TeamPipeline
 import com.monarch.mat.agents.TokenSaver
 import com.monarch.mat.audit.CyberRole
 import com.monarch.mat.audit.ScopeGuard
@@ -42,9 +44,30 @@ class MonarchModulesTest {
     }
 
     @Test
+    fun teamPipeline_runsFourAgentHandoffOnMessageBus() {
+        val bus = AgentMessageBus()
+        val saver = TokenSaver()
+        val guard = FinOpsGuard()
+        val pipeline = TeamPipeline(bus, saver, guard)
+
+        val script = pipeline.runCollaborativePlan(
+            userTask = "Audit login flow and harden session tokens",
+            harness = AgentHarness.OPENCODE,
+            workspacePath = "/data/user/0/com.monarch.mat/files/workspace",
+            useTokenSaver = true
+        )
+
+        // 1 user task + 4 agent handoffs = 5 messages on the bus.
+        assertEquals(5, bus.messages.value.size)
+        assertTrue(script.contains("Pro Builder -> Red Review"))
+        assertTrue(script.contains("Threat Hunter -> Blue Guardian"))
+        assertTrue(guard.totalTokensUsed > 0)
+    }
+
+    @Test
     fun cyberRole_wrapsSystemPromptSafely() {
-        val wrapped = CyberRole.PURPLE_TEAM.wrapPrompt("Check logging coverage")
-        assertTrue(wrapped.contains("Purple Team"))
+        val wrapped = CyberRole.THREAT_HUNTER.wrapPrompt("Check logging coverage")
+        assertTrue(wrapped.contains("Threat Hunter"))
         assertTrue(wrapped.contains("MITRE ATT&CK"))
     }
 

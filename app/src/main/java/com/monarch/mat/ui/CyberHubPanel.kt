@@ -38,8 +38,11 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.monarch.mat.agents.AgentHarness
+import com.monarch.mat.agents.AgentMessageBus
 import com.monarch.mat.agents.FinOpsDecision
 import com.monarch.mat.agents.FinOpsGuard
+import com.monarch.mat.agents.MessageType
+import com.monarch.mat.agents.TeamPipeline
 import com.monarch.mat.agents.TokenSaver
 import com.monarch.mat.audit.AppSecAuditor
 import com.monarch.mat.audit.CyberRole
@@ -59,11 +62,15 @@ fun CyberHubPanel(
     val workspaceDir = remember { File(ctx.filesDir, "workspace").apply { mkdirs() } }
     val tokenSaver = remember { TokenSaver() }
     val finOpsGuard = remember { FinOpsGuard() }
+    val messageBus = remember { AgentMessageBus() }
+    val teamPipeline = remember { TeamPipeline(messageBus, tokenSaver, finOpsGuard) }
     val scopeGuard = remember { ScopeGuard().apply { allowWorkspacePath(workspaceDir.absolutePath) } }
     val auditor = remember { AppSecAuditor(scopeGuard) }
 
+    val commsFeed by messageBus.messages.collectAsState()
+
     var selectedHarness by remember { mutableStateOf(AgentHarness.ANTIGRAVITY) }
-    var selectedRole by remember { mutableStateOf(CyberRole.APPSEC_ASSESSOR) }
+    var selectedRole by remember { mutableStateOf(CyberRole.PRO_BUILDER) }
     var tokenSaverOn by remember { mutableStateOf(true) }
     var prompt by remember { mutableStateOf("") }
     var toolToInstall by remember { mutableStateOf("") }
@@ -87,7 +94,7 @@ fun CyberHubPanel(
                     Switch(checked = tokenSaverOn, onCheckedChange = { tokenSaverOn = it })
                 }
                 Text(
-                    "Used: ${finOpsGuard.totalTokensUsed} tokens • Saved: $tokensSavedTotal tokens",
+                    "Used: ${finOpsGuard.totalTokensUsed} tokens • Saved: $tokensSavedTotal tokens • Comms: ${commsFeed.size} msgs",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -119,44 +126,75 @@ fun CyberHubPanel(
         }
 
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = prompt,
-                onValueChange = { prompt = it },
-                label = { Text("Task for ${selectedHarness.displayName}") },
-                modifier = Modifier.weight(1f)
-            )
-            Button(onClick = {
-                if (prompt.isNotBlank() && !multiplayer.humanTakeoverActive.value) {
-                    val wrapped = selectedRole.wrapPrompt(prompt)
-                    val compressed = if (tokenSaverOn) tokenSaver.compress(wrapped) else null
-                    val finalPrompt = compressed?.compressedPrompt ?: wrapped
-                    tokensSavedTotal = tokenSaver.totalTokensSaved
+        OutlinedTextField(
+            value = prompt,
+            onValueChange = { prompt = it },
+            label = { Text("Task for ${selectedRole.displayName} or Full 4-Agent Team") },
+            modifier = Modifier.fillMaxWidth()
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = {
+                    if (prompt.isNotBlank() && !multiplayer.humanTakeoverActive.value) {
+                        val wrapped = selectedRole.wrapPrompt(prompt)
+                        val compressed = if (tokenSaverOn) tokenSaver.compress(wrapped) else null
+                        val finalPrompt = compressed?.compressedPrompt ?: wrapped
+                        tokensSavedTotal = tokenSaver.totalTokensSaved
 
-                    val cmd = selectedHarness.buildCommand(finalPrompt, workspaceDir.absolutePath)
-                    val decision = finOpsGuard.checkBeforeDispatch(cmd)
-                    generatedCommand = when (decision) {
-                        FinOpsDecision.Allowed -> {
-                            finOpsGuard.recordUsage(selectedHarness, finalPrompt.length, 0)
-                            onPetMoodChange(PetMood.DONE)
-                            multiplayer.recordEvent(selectedRole.displayName, "DISPATCH", selectedHarness.displayName)
-                            cmd
-                        }
-                        is FinOpsDecision.PausedLoopDetected -> {
-                            onPetMoodChange(PetMood.NEEDS_ATTENTION)
-                            "Paused by FinOps Guard: repeated loop detected."
-                        }
-                        is FinOpsDecision.PausedTokenCap -> {
-                            onPetMoodChange(PetMood.NEEDS_ATTENTION)
-                            "Paused by FinOps Guard: token cap reached."
-                        }
-                        is FinOpsDecision.PausedBudgetExceeded -> {
-                            onPetMoodChange(PetMood.NEEDS_ATTENTION)
-                            "Paused by FinOps Guard: budget exceeded."
+                        val cmd = selectedHarness.buildCommand(finalPrompt, workspaceDir.absolutePath)
+                        val decision = finOpsGuard.checkBeforeDispatch(cmd)
+                        generatedCommand = when (decision) {
+                            FinOpsDecision.Allowed -> {
+                                finOpsGuard.recordUsage(selectedHarness, finalPrompt.length, 0)
+                                messageBus.post(
+                                    from = selectedRole.displayName,
+                                    to = selectedHarness.displayName,
+                                    type = MessageType.TASK,
+                                    content = prompt,
+                                    tokensSaved = compressed?.tokensSaved ?: 0
+                                )
+                                onPetMoodChange(PetMood.DONE)
+                                multiplayer.recordEvent(selectedRole.displayName, "DISPATCH", selectedHarness.displayName)
+                                cmd
+                            }
+                            is FinOpsDecision.PausedLoopDetected -> {
+                                onPetMoodChange(PetMood.NEEDS_ATTENTION)
+                                messageBus.post(selectedRole.displayName, "User", MessageType.PAUSED, "Repeated loop paused.")
+                                "Paused by FinOps Guard: repeated loop detected."
+                            }
+                            is FinOpsDecision.PausedTokenCap -> {
+                                onPetMoodChange(PetMood.NEEDS_ATTENTION)
+                                "Paused by FinOps Guard: token cap reached."
+                            }
+                            is FinOpsDecision.PausedBudgetExceeded -> {
+                                onPetMoodChange(PetMood.NEEDS_ATTENTION)
+                                "Paused by FinOps Guard: budget exceeded."
+                            }
                         }
                     }
-                }
-            }) { Text("Build Cmd") }
+                },
+                modifier = Modifier.weight(1f)
+            ) { Text("Run 1 Agent") }
+
+            Button(
+                onClick = {
+                    if (prompt.isNotBlank() && !multiplayer.humanTakeoverActive.value) {
+                        onPetMoodChange(PetMood.WORKING)
+                        val script = teamPipeline.runCollaborativePlan(
+                            userTask = prompt,
+                            harness = selectedHarness,
+                            workspacePath = workspaceDir.absolutePath,
+                            useTokenSaver = tokenSaverOn
+                        )
+                        tokensSavedTotal = tokenSaver.totalTokensSaved
+                        generatedCommand = script
+                        multiplayer.recordEvent("TeamPipeline", "HANDOFF_4", prompt.take(80))
+                        onPetMoodChange(PetMood.DONE)
+                    }
+                },
+                modifier = Modifier.weight(1f)
+            ) { Text("Run 4-Agent Team") }
         }
 
         Spacer(Modifier.height(6.dp))
@@ -173,6 +211,12 @@ fun CyberHubPanel(
             OutlinedButton(onClick = {
                 val findings = auditor.scanDirectoryOffline(workspaceDir)
                 auditReport = auditor.generateMarkdownReport("MAT Workspace", findings)
+                messageBus.post(
+                    from = "AppSec Auditor",
+                    to = CyberRole.BLUE_TEAM.displayName,
+                    type = if (findings.isNotEmpty()) MessageType.FINDING else MessageType.ANALYSIS,
+                    content = "Offline scan found ${findings.size} issues."
+                )
                 onPetMoodChange(if (findings.isNotEmpty()) PetMood.ALERT_FOUND else PetMood.DONE)
                 multiplayer.recordEvent("AppSec", "SCAN", "Found ${findings.size} offline issues")
             }) {
@@ -199,6 +243,23 @@ fun CyberHubPanel(
 
         Spacer(Modifier.height(8.dp))
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (commsFeed.isNotEmpty()) {
+                item {
+                    Text("Live Agent Comms (${commsFeed.size})", style = MaterialTheme.typography.labelLarge)
+                }
+                items(commsFeed.reversed()) { msg ->
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
+                        Column(Modifier.padding(8.dp)) {
+                            Text(
+                                "[${msg.timestamp}] ${msg.from} → ${msg.to} [${msg.type.badge}]" +
+                                    if (msg.tokensSaved > 0) " • -${msg.tokensSaved} tok" else "",
+                                style = MaterialTheme.typography.labelSmall
+                            )
+                            Text(msg.content, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
             if (generatedCommand.isNotBlank()) {
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {

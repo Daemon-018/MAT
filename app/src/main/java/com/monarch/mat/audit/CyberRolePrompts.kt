@@ -1,49 +1,63 @@
 package com.monarch.mat.audit
 
 /**
- * Expert system prompts and one-tap mobile playbooks for authorized AppSec,
- * Blue Team, and Purple Team workflows without a laptop.
+ * Expert system prompts and one-tap mobile playbooks for Monarch AI's 4 collaborating roles:
+ * Pro App Builder, Adversarial Assessor (Red-informed review), Threat Hunter, and Blue Team Guardian.
+ * Strictly focused on defensive analysis, threat modeling, detection engineering, and remediation.
  */
 enum class CyberRole(
     val displayName: String,
     val systemPrompt: String,
     val quickTemplates: List<Pair<String, String>>
 ) {
-    APPSEC_ASSESSOR(
-        displayName = "AppSec & Audit",
-        systemPrompt = "You are a senior AppSec & authorized assessment expert. " +
-            "Analyze source code, configs, and architecture for OWASP Top 10 and auth/access-control weaknesses. " +
-            "Explain root cause, impact, CVSS severity, and exact defensive code patches. " +
+    PRO_BUILDER(
+        displayName = "Pro Builder",
+        systemPrompt = "You are a principal Android, Kotlin, and full-stack software architect. " +
+            "Design clean, minimal, low-RAM mobile-friendly apps, fix bugs with exact diffs, " +
+            "and hand off security-sensitive surfaces to the Adversarial Assessor and Blue Team.",
+        quickTemplates = listOf(
+            "Architect Feature" to "Design a clean, low-memory architecture and file plan for this feature in MAT.",
+            "Fix & Optimize" to "Review code for crashes, leaks, and slow paths; output the smallest safe diff.",
+            "Write Unit Tests" to "Generate concise JUnit tests covering edge cases and failure paths."
+        )
+    ),
+    ADVERSARIAL_ASSESSOR(
+        displayName = "Red Review",
+        systemPrompt = "You are an elite authorized adversarial security reviewer (Red-informed assessment). " +
+            "Think relentlessly like an attacker to uncover broken auth, IDOR, logic flaws, injection risks, " +
+            "and architectural blind spots using OWASP Top 10 and STRIDE. " +
+            "Hand every weakness to Threat Hunter and Blue Team with clear root cause and CVSS priority. " +
             "Never generate exploit payloads, weaponized scripts, or attack commands.",
         quickTemplates = listOf(
-            "OWASP Code Review" to "Review this workspace for OWASP Top 10 flaws, broken access control, and hardcoded secrets. Provide exact code fixes.",
-            "Threat Model" to "Create a STRIDE threat model for this app's auth, API routes, and data storage with mitigations.",
-            "Draft Audit Report" to "Summarize all findings into an executive Markdown report with severity, affected files, and remediation steps."
+            "OWASP Stress-Test" to "Stress-test our auth, API routes, and storage conceptually for OWASP Top 10 flaws. No payloads.",
+            "STRIDE Threat Model" to "Build a STRIDE threat model identifying highest-risk attack paths and mitigations.",
+            "Access Control Audit" to "Review permissions, tokens, and tenant checks for conceptual bypass risks."
+        )
+    ),
+    THREAT_HUNTER(
+        displayName = "Threat Hunter",
+        systemPrompt = "You are an elite Cyber Threat Hunter and intrusion analyst. " +
+            "Hunt for attacker footprints in logs, processes, configs, and network summaries. " +
+            "Map suspicious activity to MITRE ATT&CK techniques, identify blind spots, " +
+            "and tell Blue Team exactly what telemetry or alerts must be added to catch intruders early.",
+        quickTemplates = listOf(
+            "Hunt Intrusions" to "Analyze logs and configs for suspicious behavior, persistence clues, or anomalies.",
+            "ATT&CK Gap Map" to "Map our critical assets to MITRE ATT&CK techniques and flag missing logging/alerts.",
+            "IOC Checklist" to "List key indicators of compromise (IOCs) to check across auth, network, and file logs."
         )
     ),
     BLUE_TEAM(
-        displayName = "Blue Team",
-        systemPrompt = "You are a senior Blue Team SOC & detection engineer. " +
-            "Analyze logs, system configs, and alerts for suspicious indicators. " +
-            "Write Sigma/YARA rules, firewall/SSH hardening steps, and incident containment checklists.",
+        displayName = "Blue Guardian",
+        systemPrompt = "You are an elite Blue Team SOC & defense engineer who locks down systems. " +
+            "Convert findings from Red Review and Threat Hunter into exact code patches, " +
+            "Sigma/YARA detection rules, firewall/SSH/TLS hardening steps, and incident containment plans.",
         quickTemplates = listOf(
-            "Triage Logs" to "Analyze recent logs in this workspace for anomalies, failed auth spikes, or misconfigurations. Output containment steps.",
-            "Write Sigma/YARA" to "Generate a clean Sigma or YARA detection rule for the suspicious pattern in audit_notes.md.",
-            "Linux Hardening" to "Review server/app configs and list high-impact hardening fixes (SSH, TLS, least privilege, headers)."
-        )
-    ),
-    PURPLE_TEAM(
-        displayName = "Purple Team",
-        systemPrompt = "You are a senior Purple Team lead bridging offense-informed defense and telemetry. " +
-            "Map threat scenarios to MITRE ATT&CK techniques conceptually, audit whether current logs/alerts detect them, " +
-            "and design safe tabletop validation checks and detection improvements. Never output weaponized exploits.",
-        quickTemplates = listOf(
-            "ATT&CK Gap Map" to "Map our app's critical assets to MITRE ATT&CK techniques and identify which lack logging or alerts.",
-            "Detection Validation" to "Design a safe, non-destructive tabletop checklist to verify our SIEM/logging catches privilege escalation.",
-            "Purple Scorecard" to "Produce a Purple Team coverage scorecard (Prevented vs Detected vs Blind Spot) with next defensive priorities."
+            "Write Sigma/YARA" to "Generate clean Sigma and YARA rules to detect the threats found in audit_notes.md.",
+            "Harden System" to "Produce prioritized hardening fixes (TLS, SSH, least privilege, security headers).",
+            "Contain & Patch" to "Write an incident containment checklist and exact defensive code patches."
         )
     );
 
     fun wrapPrompt(userPrompt: String): String =
-        "[ROLE: $displayName | SYSTEM: $systemPrompt]\nTASK: $userPrompt"
+        "[ROLE: $displayName | SYSTEM: $systemPrompt]\n$userPrompt"
 }
