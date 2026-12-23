@@ -1,5 +1,6 @@
 package com.monarch.mat.ui
 
+import android.content.Intent
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.horizontalScroll
@@ -30,6 +31,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -41,6 +43,7 @@ import com.monarch.mat.agents.AgentHarness
 import com.monarch.mat.agents.AgentMessageBus
 import com.monarch.mat.agents.FinOpsDecision
 import com.monarch.mat.agents.FinOpsGuard
+import com.monarch.mat.agents.LocalCommandBridge
 import com.monarch.mat.agents.MessageType
 import com.monarch.mat.agents.TeamPipeline
 import com.monarch.mat.agents.TokenSaver
@@ -50,6 +53,7 @@ import com.monarch.mat.audit.ScopeGuard
 import com.monarch.mat.collab.MultiplayerWorkspace
 import com.monarch.mat.pets.PetMood
 import com.monarch.mat.terminal.TermuxEnvInstaller
+import kotlinx.coroutines.launch
 import java.io.File
 
 @Composable
@@ -59,6 +63,7 @@ fun CyberHubPanel(
     modifier: Modifier = Modifier
 ) {
     val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val workspaceDir = remember { File(ctx.filesDir, "workspace").apply { mkdirs() } }
     val tokenSaver = remember { TokenSaver() }
     val finOpsGuard = remember { FinOpsGuard() }
@@ -75,8 +80,34 @@ fun CyberHubPanel(
     var prompt by remember { mutableStateOf("") }
     var toolToInstall by remember { mutableStateOf("") }
     var generatedCommand by remember { mutableStateOf("") }
+    var liveOutput by remember { mutableStateOf("") }
+    var isRunningLive by remember { mutableStateOf(false) }
     var auditReport by remember { mutableStateOf("") }
     var tokensSavedTotal by remember { mutableStateOf(0) }
+
+    fun runLive(cmd: String, label: String) {
+        if (cmd.isBlank() || isRunningLive) return
+        isRunningLive = true
+        liveOutput = "$ $label\n"
+        onPetMoodChange(PetMood.WORKING)
+        scope.launch {
+            val sb = StringBuilder(liveOutput)
+            LocalCommandBridge.stream(cmd, workspaceDir).collect { line ->
+                sb.append(line).append("\n")
+                liveOutput = sb.toString()
+            }
+            isRunningLive = false
+            val failed = liveOutput.contains("[exit code: 0]").not() && liveOutput.contains("[exit code:")
+            onPetMoodChange(if (failed) PetMood.NEEDS_ATTENTION else PetMood.DONE)
+            messageBus.post(
+                from = "LocalBridge",
+                to = selectedRole.displayName,
+                type = if (failed) MessageType.PAUSED else MessageType.ANALYSIS,
+                content = "$label finished."
+            )
+            multiplayer.recordEvent("Bridge", if (failed) "WARN" else "EXEC", label)
+        }
+    }
 
     Column(modifier = modifier.padding(12.dp)) {
         Surface(
@@ -94,7 +125,7 @@ fun CyberHubPanel(
                     Switch(checked = tokenSaverOn, onCheckedChange = { tokenSaverOn = it })
                 }
                 Text(
-                    "Used: ${finOpsGuard.totalTokensUsed} tokens • Saved: $tokensSavedTotal tokens • Comms: ${commsFeed.size} msgs",
+                    "Used: ${finOpsGuard.totalTokensUsed} tok • Saved: $tokensSavedTotal tok • Comms: ${commsFeed.size}",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -144,9 +175,10 @@ fun CyberHubPanel(
 
                         val cmd = selectedHarness.buildCommand(finalPrompt, workspaceDir.absolutePath)
                         val decision = finOpsGuard.checkBeforeDispatch(cmd)
-                        generatedCommand = when (decision) {
+                        when (decision) {
                             FinOpsDecision.Allowed -> {
                                 finOpsGuard.recordUsage(selectedHarness, finalPrompt.length, 0)
+                                generatedCommand = cmd
                                 messageBus.post(
                                     from = selectedRole.displayName,
                                     to = selectedHarness.displayName,
@@ -154,26 +186,25 @@ fun CyberHubPanel(
                                     content = prompt,
                                     tokensSaved = compressed?.tokensSaved ?: 0
                                 )
-                                onPetMoodChange(PetMood.DONE)
-                                multiplayer.recordEvent(selectedRole.displayName, "DISPATCH", selectedHarness.displayName)
-                                cmd
+                                runLive(cmd, "${selectedHarness.displayName} (${selectedRole.displayName})")
                             }
                             is FinOpsDecision.PausedLoopDetected -> {
                                 onPetMoodChange(PetMood.NEEDS_ATTENTION)
-                                messageBus.post(selectedRole.displayName, "User", MessageType.PAUSED, "Repeated loop paused.")
-                                "Paused by FinOps Guard: repeated loop detected."
+                                generatedCommand = "Paused by FinOps Guard: repeated loop detected."
+                                messageBus.post(selectedRole.displayName, "User", MessageType.PAUSED, generatedCommand)
                             }
                             is FinOpsDecision.PausedTokenCap -> {
                                 onPetMoodChange(PetMood.NEEDS_ATTENTION)
-                                "Paused by FinOps Guard: token cap reached."
+                                generatedCommand = "Paused by FinOps Guard: token cap reached."
                             }
                             is FinOpsDecision.PausedBudgetExceeded -> {
                                 onPetMoodChange(PetMood.NEEDS_ATTENTION)
-                                "Paused by FinOps Guard: budget exceeded."
+                                generatedCommand = "Paused by FinOps Guard: budget exceeded."
                             }
                         }
                     }
                 },
+                enabled = !isRunningLive,
                 modifier = Modifier.weight(1f)
             ) { Text("Run 1 Agent") }
 
@@ -193,21 +224,22 @@ fun CyberHubPanel(
                         onPetMoodChange(PetMood.DONE)
                     }
                 },
+                enabled = !isRunningLive,
                 modifier = Modifier.weight(1f)
             ) { Text("Run 4-Agent Team") }
         }
 
         Spacer(Modifier.height(6.dp))
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            OutlinedButton(onClick = { generatedCommand = TermuxEnvInstaller.bootstrapProotEnvironmentCommand() }) {
-                Text("1. Debian Proot")
-            }
-            OutlinedButton(onClick = { generatedCommand = TermuxEnvInstaller.installFreeAgentsCommand() }) {
-                Text("2. Free Agents")
-            }
-            OutlinedButton(onClick = { generatedCommand = TermuxEnvInstaller.installAppSecToolsCommand() }) {
-                Text("3. AppSec Tools")
-            }
+            OutlinedButton(onClick = {
+                generatedCommand = TermuxEnvInstaller.bootstrapProotEnvironmentCommand()
+            }) { Text("1. Debian Proot") }
+            OutlinedButton(onClick = {
+                generatedCommand = TermuxEnvInstaller.installFreeAgentsCommand()
+            }) { Text("2. Free Agents") }
+            OutlinedButton(onClick = {
+                generatedCommand = TermuxEnvInstaller.installAppSecToolsCommand()
+            }) { Text("3. AppSec Tools") }
             OutlinedButton(onClick = {
                 val findings = auditor.scanDirectoryOffline(workspaceDir)
                 auditReport = auditor.generateMarkdownReport("MAT Workspace", findings)
@@ -219,9 +251,7 @@ fun CyberHubPanel(
                 )
                 onPetMoodChange(if (findings.isNotEmpty()) PetMood.ALERT_FOUND else PetMood.DONE)
                 multiplayer.recordEvent("AppSec", "SCAN", "Found ${findings.size} offline issues")
-            }) {
-                Text("Offline Audit")
-            }
+            }) { Text("Offline Audit") }
         }
 
         Spacer(Modifier.height(6.dp))
@@ -238,15 +268,48 @@ fun CyberHubPanel(
                     generatedCommand = TermuxEnvInstaller.installAnyToolCommand(toolToInstall)
                     toolToInstall = ""
                 }
-            }) { Text("Gen Install") }
+            }) { Text("Prep") }
         }
 
         Spacer(Modifier.height(8.dp))
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (commsFeed.isNotEmpty()) {
+            if (liveOutput.isNotBlank()) {
                 item {
-                    Text("Live Agent Comms (${commsFeed.size})", style = MaterialTheme.typography.labelLarge)
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                        Column(Modifier.padding(10.dp)) {
+                            Text(
+                                if (isRunningLive) "Live Output (Running...)" else "Live Output (Done)",
+                                style = MaterialTheme.typography.labelLarge
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            Text(liveOutput, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
                 }
+            }
+            if (generatedCommand.isNotBlank()) {
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                        Column(Modifier.padding(10.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Command Ready", style = MaterialTheme.typography.labelLarge)
+                                Button(
+                                    onClick = { runLive(generatedCommand, "Bridge Exec") },
+                                    enabled = !isRunningLive
+                                ) { Text("▶ Run Live") }
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Text(generatedCommand, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            if (commsFeed.isNotEmpty()) {
+                item { Text("Live Agent Comms (${commsFeed.size})", style = MaterialTheme.typography.labelLarge) }
                 items(commsFeed.reversed()) { msg ->
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)) {
                         Column(Modifier.padding(8.dp)) {
@@ -256,17 +319,6 @@ fun CyberHubPanel(
                                 style = MaterialTheme.typography.labelSmall
                             )
                             Text(msg.content, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
-            if (generatedCommand.isNotBlank()) {
-                item {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                        Column(Modifier.padding(10.dp)) {
-                            Text("Ready Command (Run in Terminal tab):", style = MaterialTheme.typography.labelLarge)
-                            Spacer(Modifier.height(4.dp))
-                            Text(generatedCommand, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -320,10 +372,15 @@ fun MultiplayerTeamPanel(
     multiplayer: MultiplayerWorkspace,
     modifier: Modifier = Modifier
 ) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
     val members by multiplayer.members.collectAsState()
     val events by multiplayer.events.collectAsState()
     val takeover by multiplayer.humanTakeoverActive.collectAsState()
+    val relayUrl by multiplayer.relayUrl.collectAsState()
     var peerName by remember { mutableStateOf("") }
+    var relayInput by remember { mutableStateOf(relayUrl) }
+    var syncStatus by remember { mutableStateOf("") }
 
     Column(modifier = modifier.padding(12.dp)) {
         Text("Multiplayer Room: ${multiplayer.roomCode}", style = MaterialTheme.typography.titleMedium)
@@ -350,9 +407,50 @@ fun MultiplayerTeamPanel(
                 }
             }) { Text("Invite") }
         }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = relayInput,
+                onValueChange = { relayInput = it },
+                label = { Text("Optional Relay URL (HTTP POST)") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedButton(onClick = {
+                multiplayer.setRelayUrl(relayInput)
+                scope.launch {
+                    val res = multiplayer.syncToRelay()
+                    syncStatus = res.fold(
+                        onSuccess = { "Synced (HTTP $it)" },
+                        onFailure = { "Sync failed: ${it.message}" }
+                    )
+                }
+            }) { Text("Sync") }
+        }
+        if (syncStatus.isNotBlank()) {
+            Text(syncStatus, style = MaterialTheme.typography.labelSmall)
+        }
+        Spacer(Modifier.height(6.dp))
+        OutlinedButton(onClick = {
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "Monarch AI Audit Trail ${multiplayer.roomCode}")
+                putExtra(Intent.EXTRA_TEXT, multiplayer.exportMarkdown())
+            }
+            ctx.startActivity(Intent.createChooser(sendIntent, "Share Audit Trail"))
+        }) { Text("Share Audit Trail") }
         Spacer(Modifier.height(8.dp))
         members.forEach { m ->
-            Text("${m.name} (${m.role})${if (m.isSteering) " [STEERING]" else ""}", style = MaterialTheme.typography.bodyMedium)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("${m.name} (${m.role})${if (m.isSteering) " [STEERING]" else ""}", style = MaterialTheme.typography.bodyMedium)
+                if (!m.isSteering) {
+                    OutlinedButton(onClick = { multiplayer.transferSteering(m.id) }) { Text("Give Steer") }
+                }
+            }
         }
         Spacer(Modifier.height(8.dp))
         LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {

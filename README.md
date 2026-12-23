@@ -1,4 +1,4 @@
-# Monarch AI (MAT) v0.2.0
+# Monarch AI (MAT) v0.3.0
 
 A pocket-sized Android IDE inspired by AntiGem, built for developers and authorized security auditors who do not own a laptop.
 
@@ -12,7 +12,8 @@ A pocket-sized Android IDE inspired by AntiGem, built for developers and authori
 - **Embedded Linux Terminal (`:feature:terminal`)**: Full Termux terminal view inside the app.
 - **Multi-File Code Editor & Offline AppSec Audit (`WorkspaceEditor`, `AppSecAuditor`)**: File tabs, new/save buffers, scope-locked OWASP/secret scan, and Markdown report generation.
 - **Built-In Browser Preview & Local GGUF Models**: `WebView` preview for localhost/authorized URLs and `:feature:models` GGUF scanner.
-- **Multiplayer Team Room (`MultiplayerWorkspace`)**: Shared room code, teammate invites, steering handoff, and human-takeover pause.
+- **Multiplayer Team Room (`MultiplayerWorkspace`)**: Shared room code, teammate invites, steering handoff, human-takeover pause, Android Share Sheet export, and optional HTTP relay sync.
+- **Live In-App Execution Bridge (`LocalCommandBridge`)**: Runs generated commands and free-agent CLI tasks directly in the app workspace with live stdout/stderr streaming and timeout guards.
 
 ## Download
 Grab the latest `app-debug.apk` from [Releases](https://github.com/Daemon-018/MAT/releases).

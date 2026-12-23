@@ -5,12 +5,15 @@ import com.monarch.mat.agents.AgentMessageBus
 import com.monarch.mat.agents.FinOpsDecision
 import com.monarch.mat.agents.FinOpsGuard
 import com.monarch.mat.agents.FinOpsPolicy
+import com.monarch.mat.agents.LocalCommandBridge
 import com.monarch.mat.agents.TeamPipeline
 import com.monarch.mat.agents.TokenSaver
 import com.monarch.mat.audit.CyberRole
 import com.monarch.mat.audit.ScopeGuard
+import com.monarch.mat.collab.MultiplayerWorkspace
 import com.monarch.mat.editor.WorkspaceEditor
 import com.monarch.mat.terminal.TermuxEnvInstaller
+import kotlinx.coroutines.runBlocking
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -97,6 +100,27 @@ class MonarchModulesTest {
             val saved = editor.save(buf.copy(content = "print('updated')", isDirty = true))
             assertFalse(saved.isDirty)
             assertEquals("print('updated')", File(saved.path).readText())
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun multiplayerWorkspace_exportsMarkdownAuditTrail() {
+        val ws = MultiplayerWorkspace("MAT-9999")
+        ws.addMember("Alex", "Blue Team")
+        val md = ws.exportMarkdown()
+        assertTrue(md.contains("MAT-9999"))
+        assertTrue(md.contains("Alex"))
+    }
+
+    @Test
+    fun localCommandBridge_executesCommandInTempDir() = runBlocking {
+        val tmpDir = kotlin.io.path.createTempDirectory("mat-bridge-test").toFile()
+        try {
+            val res = LocalCommandBridge.execute("echo monarch-ok", tmpDir, timeoutSeconds = 10)
+            assertEquals(0, res.exitCode)
+            assertTrue(res.output.contains("monarch-ok"))
         } finally {
             tmpDir.deleteRecursively()
         }
