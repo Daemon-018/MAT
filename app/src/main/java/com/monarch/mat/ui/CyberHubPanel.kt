@@ -1,0 +1,303 @@
+package com.monarch.mat.ui
+
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.monarch.mat.agents.AgentHarness
+import com.monarch.mat.agents.FinOpsDecision
+import com.monarch.mat.agents.FinOpsGuard
+import com.monarch.mat.agents.TokenSaver
+import com.monarch.mat.audit.AppSecAuditor
+import com.monarch.mat.audit.CyberRole
+import com.monarch.mat.audit.ScopeGuard
+import com.monarch.mat.collab.MultiplayerWorkspace
+import com.monarch.mat.pets.PetMood
+import com.monarch.mat.terminal.TermuxEnvInstaller
+import java.io.File
+
+@Composable
+fun CyberHubPanel(
+    multiplayer: MultiplayerWorkspace,
+    onPetMoodChange: (PetMood) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val ctx = LocalContext.current
+    val workspaceDir = remember { File(ctx.filesDir, "workspace").apply { mkdirs() } }
+    val tokenSaver = remember { TokenSaver() }
+    val finOpsGuard = remember { FinOpsGuard() }
+    val scopeGuard = remember { ScopeGuard().apply { allowWorkspacePath(workspaceDir.absolutePath) } }
+    val auditor = remember { AppSecAuditor(scopeGuard) }
+
+    var selectedHarness by remember { mutableStateOf(AgentHarness.ANTIGRAVITY) }
+    var selectedRole by remember { mutableStateOf(CyberRole.APPSEC_ASSESSOR) }
+    var tokenSaverOn by remember { mutableStateOf(true) }
+    var prompt by remember { mutableStateOf("") }
+    var toolToInstall by remember { mutableStateOf("") }
+    var generatedCommand by remember { mutableStateOf("") }
+    var auditReport by remember { mutableStateOf("") }
+    var tokensSavedTotal by remember { mutableStateOf(0) }
+
+    Column(modifier = modifier.padding(12.dp)) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(Modifier.padding(10.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("TokenSaver + FinOps Guard", style = MaterialTheme.typography.labelLarge)
+                    Switch(checked = tokenSaverOn, onCheckedChange = { tokenSaverOn = it })
+                }
+                Text(
+                    "Used: ${finOpsGuard.totalTokensUsed} tokens • Saved: $tokensSavedTotal tokens",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            CyberRole.entries.forEach { role ->
+                FilterChip(
+                    selected = selectedRole == role,
+                    onClick = { selectedRole = role },
+                    label = { Text(role.displayName) }
+                )
+            }
+        }
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            AgentHarness.entries.forEach { harness ->
+                FilterChip(
+                    selected = selectedHarness == harness,
+                    onClick = { selectedHarness = harness },
+                    label = { Text(harness.displayName) }
+                )
+            }
+        }
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            selectedRole.quickTemplates.forEach { (title, tpl) ->
+                OutlinedButton(onClick = { prompt = tpl }) { Text(title) }
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = prompt,
+                onValueChange = { prompt = it },
+                label = { Text("Task for ${selectedHarness.displayName}") },
+                modifier = Modifier.weight(1f)
+            )
+            Button(onClick = {
+                if (prompt.isNotBlank() && !multiplayer.humanTakeoverActive.value) {
+                    val wrapped = selectedRole.wrapPrompt(prompt)
+                    val compressed = if (tokenSaverOn) tokenSaver.compress(wrapped) else null
+                    val finalPrompt = compressed?.compressedPrompt ?: wrapped
+                    tokensSavedTotal = tokenSaver.totalTokensSaved
+
+                    val cmd = selectedHarness.buildCommand(finalPrompt, workspaceDir.absolutePath)
+                    val decision = finOpsGuard.checkBeforeDispatch(cmd)
+                    generatedCommand = when (decision) {
+                        FinOpsDecision.Allowed -> {
+                            finOpsGuard.recordUsage(selectedHarness, finalPrompt.length, 0)
+                            onPetMoodChange(PetMood.DONE)
+                            multiplayer.recordEvent(selectedRole.displayName, "DISPATCH", selectedHarness.displayName)
+                            cmd
+                        }
+                        is FinOpsDecision.PausedLoopDetected -> {
+                            onPetMoodChange(PetMood.NEEDS_ATTENTION)
+                            "Paused by FinOps Guard: repeated loop detected."
+                        }
+                        is FinOpsDecision.PausedTokenCap -> {
+                            onPetMoodChange(PetMood.NEEDS_ATTENTION)
+                            "Paused by FinOps Guard: token cap reached."
+                        }
+                        is FinOpsDecision.PausedBudgetExceeded -> {
+                            onPetMoodChange(PetMood.NEEDS_ATTENTION)
+                            "Paused by FinOps Guard: budget exceeded."
+                        }
+                    }
+                }
+            }) { Text("Build Cmd") }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = { generatedCommand = TermuxEnvInstaller.bootstrapProotEnvironmentCommand() }) {
+                Text("1. Debian Proot")
+            }
+            OutlinedButton(onClick = { generatedCommand = TermuxEnvInstaller.installFreeAgentsCommand() }) {
+                Text("2. Free Agents")
+            }
+            OutlinedButton(onClick = { generatedCommand = TermuxEnvInstaller.installAppSecToolsCommand() }) {
+                Text("3. AppSec Tools")
+            }
+            OutlinedButton(onClick = {
+                val findings = auditor.scanDirectoryOffline(workspaceDir)
+                auditReport = auditor.generateMarkdownReport("MAT Workspace", findings)
+                onPetMoodChange(if (findings.isNotEmpty()) PetMood.ALERT_FOUND else PetMood.DONE)
+                multiplayer.recordEvent("AppSec", "SCAN", "Found ${findings.size} offline issues")
+            }) {
+                Text("Offline Audit")
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = toolToInstall,
+                onValueChange = { toolToInstall = it },
+                label = { Text("Any tool (apt/npm/pip)") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            OutlinedButton(onClick = {
+                if (toolToInstall.isNotBlank()) {
+                    generatedCommand = TermuxEnvInstaller.installAnyToolCommand(toolToInstall)
+                    toolToInstall = ""
+                }
+            }) { Text("Gen Install") }
+        }
+
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (generatedCommand.isNotBlank()) {
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                        Column(Modifier.padding(10.dp)) {
+                            Text("Ready Command (Run in Terminal tab):", style = MaterialTheme.typography.labelLarge)
+                            Spacer(Modifier.height(4.dp))
+                            Text(generatedCommand, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            if (auditReport.isNotBlank()) {
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                        Text(auditReport, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun BrowserPreviewPanel(modifier: Modifier = Modifier) {
+    var url by remember { mutableStateOf("http://localhost:8080") }
+    var activeUrl by remember { mutableStateOf(url) }
+
+    Column(modifier = modifier.padding(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = url,
+                onValueChange = { url = it },
+                label = { Text("Localhost or Authorized URL") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            Button(onClick = { activeUrl = url }) { Text("Go") }
+        }
+        Spacer(Modifier.height(8.dp))
+        Card(modifier = Modifier.fillMaxSize()) {
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        webViewClient = WebViewClient()
+                        settings.javaScriptEnabled = true
+                        loadUrl(activeUrl)
+                    }
+                },
+                update = { it.loadUrl(activeUrl) },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+@Composable
+fun MultiplayerTeamPanel(
+    multiplayer: MultiplayerWorkspace,
+    modifier: Modifier = Modifier
+) {
+    val members by multiplayer.members.collectAsState()
+    val events by multiplayer.events.collectAsState()
+    val takeover by multiplayer.humanTakeoverActive.collectAsState()
+    var peerName by remember { mutableStateOf("") }
+
+    Column(modifier = modifier.padding(12.dp)) {
+        Text("Multiplayer Room: ${multiplayer.roomCode}", style = MaterialTheme.typography.titleMedium)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Human Takeover (Pause Agents)")
+            Switch(checked = takeover, onCheckedChange = { multiplayer.toggleHumanTakeover(it) })
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = peerName,
+                onValueChange = { peerName = it },
+                label = { Text("Teammate name") },
+                singleLine = true,
+                modifier = Modifier.weight(1f)
+            )
+            Button(onClick = {
+                if (peerName.isNotBlank()) {
+                    multiplayer.addMember(peerName, "Auditor")
+                    peerName = ""
+                }
+            }) { Text("Invite") }
+        }
+        Spacer(Modifier.height(8.dp))
+        members.forEach { m ->
+            Text("${m.name} (${m.role})${if (m.isSteering) " [STEERING]" else ""}", style = MaterialTheme.typography.bodyMedium)
+        }
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(events.reversed()) { ev ->
+                Text("[${ev.timestamp}] ${ev.actor} (${ev.action}): ${ev.detail}", style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
