@@ -9,7 +9,9 @@ import com.monarch.mat.agents.TeamPipeline
 import com.monarch.mat.agents.TokenSaver
 import com.monarch.mat.audit.CyberRole
 import com.monarch.mat.audit.ScopeGuard
+import com.monarch.mat.editor.WorkspaceEditor
 import com.monarch.mat.terminal.TermuxEnvInstaller
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -84,5 +86,19 @@ class MonarchModulesTest {
         val cmd = TermuxEnvInstaller.bootstrapProotEnvironmentCommand()
         assertTrue(cmd.contains("debian"))
         assertTrue(cmd.contains("--no-install-recommends"))
+    }
+
+    @Test
+    fun workspaceEditor_createsAndSavesFiles() {
+        val tmpDir = kotlin.io.path.createTempDirectory("mat-editor-test").toFile()
+        try {
+            val editor = WorkspaceEditor(tmpDir)
+            val buf = editor.createFile("check.py", "print('ok')")
+            val saved = editor.save(buf.copy(content = "print('updated')", isDirty = true))
+            assertFalse(saved.isDirty)
+            assertEquals("print('updated')", File(saved.path).readText())
+        } finally {
+            tmpDir.deleteRecursively()
+        }
     }
 }

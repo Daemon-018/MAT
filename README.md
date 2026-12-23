@@ -1,42 +1,18 @@
-# Monarch AI Terminal (MAT)
+# Monarch AI (MAT) v0.2.0
 
-Android-first, local-first AI-agent terminal workspace inspired by OpenCode and Termux. One unified chat interface for building software, learning, and authorized security workflows.
+A pocket-sized Android IDE inspired by AntiGem, built for developers and authorized security auditors who do not own a laptop.
 
-## Status
-**Milestone 1 Complete** - Architecture, dependencies, compatibility, and plan documented. See `docs/`.
+## Features
+- **AntiGem-Style Navigation Drawer & Themes**: `Midnight Cyber`, `Obsidian Dark`, and `Daylight` themes with a sidebar workspace switcher.
+- **Mini Companion Pets (`CompanionPetPill`, `PetPickerDialog`)**: Animated companion pets (`Monarch` 🦋, `Cyber Owl` 🦉, `Byte Fox` 🦊, `Shield Turtle` 🐢) showing live agent and audit states.
+- **4-Agent Collaborative Pipeline (`AgentMessageBus`, `TeamPipeline`)**: Live inter-agent comms feed connecting **Pro Builder → Red Review → Threat Hunter → Blue Guardian** (strictly defensive/assessment workflows, zero exploit payloads).
+- **Free, Key-Free Agents Only (`AgentHarness`)**: `Antigravity CLI` (`agy`), `OpenCode` (Free), `GitHub Copilot CLI`, `Aider + Ollama`, and `Goose + Ollama`.
+- **In-Built `TokenSaver` + `FinOpsGuard`**: Strips filler phrases, trims oversized logs, caps session tokens, and halts repeated command loops.
+- **Slim Debian `proot-distro` Installer (`TermuxEnvInstaller`)**: One-tap setup for minimal Debian container, free agents, defensive AppSec tools (`semgrep`, `bandit`, `lynis`, `yara`), and any `apt`/`npm`/`pip` tool.
+- **Embedded Linux Terminal (`:feature:terminal`)**: Full Termux terminal view inside the app.
+- **Multi-File Code Editor & Offline AppSec Audit (`WorkspaceEditor`, `AppSecAuditor`)**: File tabs, new/save buffers, scope-locked OWASP/secret scan, and Markdown report generation.
+- **Built-In Browser Preview & Local GGUF Models**: `WebView` preview for localhost/authorized URLs and `:feature:models` GGUF scanner.
+- **Multiplayer Team Room (`MultiplayerWorkspace`)**: Shared room code, teammate invites, steering handoff, and human-takeover pause.
 
-## Features (Planned)
-- Unified chat with Build/Learn/Red Team/Blue Team/Terminal contexts
-- Agent orchestration (OpenCode, Freebuff adapters planned)
-- Local model support (GGUF/llama.cpp)
-- Terminal integration (Termux-style)
-- Workspace management, Git, diffs, checkpoints
-- Approvals, audit logging, scope-based permissions
-- Offline-capable core
-
-## Quick Start
-See [SETUP_GUIDE.md](docs/SETUP_GUIDE.md) for environment setup and build instructions.
-
-## Documentation
-- [Architecture](docs/ARCHITECTURE.md)
-- [Dependency Matrix](docs/DEPENDENCY_MATRIX.md)
-- [Compatibility Report](docs/COMPATIBILITY_REPORT.md)
-- [Folder Structure](docs/FOLDER_STRUCTURE.md)
-- [Implementation Plan](docs/IMPLEMENTATION_PLAN.md)
-- [Milestone 1 Checklist](docs/MILESTONE1_CHECKLIST.md)
-- [Implementation Checklist](docs/IMPLEMENTATION_CHECKLIST.md)
-- [Setup Guide](docs/SETUP_GUIDE.md)
-
-## License
-MAT is a new project. Third-party components have their own licenses:
-- Termux `terminal-emulator` and `terminal-view`: Apache-2.0
-- Termux app: GPLv3 (not incorporated wholesale)
-- OpenCode: MIT
-- Freebuff: MIT
-- llama.cpp: MIT
-- AndroidX/Jetpack: Apache-2.0
-
-See individual component licenses when vendoring.
-
-## Security
-This tool can assist with authorized security testing. Users must only test systems they own or have explicit permission to test. Never use for malicious purposes.
+## Download
+Grab the latest `app-debug.apk` from [Releases](https://github.com/Daemon-018/MAT/releases).
