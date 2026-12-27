@@ -1,5 +1,7 @@
 package com.monarch.mat.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -40,72 +42,51 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.monarch.mat.agents.AgentHarness
-import com.monarch.mat.agents.AgentMessageBus
 import com.monarch.mat.agents.FinOpsDecision
-import com.monarch.mat.agents.FinOpsGuard
 import com.monarch.mat.agents.LocalCommandBridge
 import com.monarch.mat.agents.MessageType
-import com.monarch.mat.agents.TeamPipeline
-import com.monarch.mat.agents.TokenSaver
-import com.monarch.mat.audit.AppSecAuditor
 import com.monarch.mat.audit.CyberRole
-import com.monarch.mat.audit.ScopeGuard
-import com.monarch.mat.collab.MultiplayerWorkspace
 import com.monarch.mat.pets.PetMood
 import com.monarch.mat.terminal.TermuxEnvInstaller
 import kotlinx.coroutines.launch
-import java.io.File
 
 @Composable
 fun CyberHubPanel(
-    multiplayer: MultiplayerWorkspace,
-    onPetMoodChange: (PetMood) -> Unit,
+    state: MatAppState,
     modifier: Modifier = Modifier
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val workspaceDir = remember { File(ctx.filesDir, "workspace").apply { mkdirs() } }
-    val tokenSaver = remember { TokenSaver() }
-    val finOpsGuard = remember { FinOpsGuard() }
-    val messageBus = remember { AgentMessageBus() }
-    val teamPipeline = remember { TeamPipeline(messageBus, tokenSaver, finOpsGuard) }
-    val scopeGuard = remember { ScopeGuard().apply { allowWorkspacePath(workspaceDir.absolutePath) } }
-    val auditor = remember { AppSecAuditor(scopeGuard) }
-
-    val commsFeed by messageBus.messages.collectAsState()
-
-    var selectedHarness by remember { mutableStateOf(AgentHarness.ANTIGRAVITY) }
-    var selectedRole by remember { mutableStateOf(CyberRole.PRO_BUILDER) }
-    var tokenSaverOn by remember { mutableStateOf(true) }
-    var prompt by remember { mutableStateOf("") }
+    val commsFeed by state.messageBus.messages.collectAsState()
     var toolToInstall by remember { mutableStateOf("") }
-    var generatedCommand by remember { mutableStateOf("") }
-    var liveOutput by remember { mutableStateOf("") }
-    var isRunningLive by remember { mutableStateOf(false) }
-    var auditReport by remember { mutableStateOf("") }
-    var tokensSavedTotal by remember { mutableStateOf(0) }
+
+    fun copyText(label: String, text: String) {
+        ctx.getSystemService(ClipboardManager::class.java)
+            ?.setPrimaryClip(ClipData.newPlainText(label, text))
+    }
 
     fun runLive(cmd: String, label: String) {
-        if (cmd.isBlank() || isRunningLive) return
-        isRunningLive = true
-        liveOutput = "$ $label\n"
-        onPetMoodChange(PetMood.WORKING)
+        if (cmd.isBlank() || state.isRunningLive) return
+        state.isRunningLive = true
+        state.liveOutput = "$ $label\n"
+        state.petMood = PetMood.WORKING
         scope.launch {
-            val sb = StringBuilder(liveOutput)
-            LocalCommandBridge.stream(cmd, workspaceDir).collect { line ->
+            val sb = StringBuilder(state.liveOutput)
+            LocalCommandBridge.stream(cmd, state.workspaceDir).collect { line ->
                 sb.append(line).append("\n")
-                liveOutput = sb.toString()
+                state.liveOutput = sb.toString()
             }
-            isRunningLive = false
-            val failed = liveOutput.contains("[exit code: 0]").not() && liveOutput.contains("[exit code:")
-            onPetMoodChange(if (failed) PetMood.NEEDS_ATTENTION else PetMood.DONE)
-            messageBus.post(
+            state.isRunningLive = false
+            val lastLine = state.liveOutput.trimEnd().lines().lastOrNull().orEmpty()
+            val failed = lastLine.startsWith("[exit code:") && lastLine != "[exit code: 0]"
+            state.petMood = if (failed) PetMood.NEEDS_ATTENTION else PetMood.DONE
+            state.messageBus.post(
                 from = "LocalBridge",
-                to = selectedRole.displayName,
+                to = state.selectedRole.displayName,
                 type = if (failed) MessageType.PAUSED else MessageType.ANALYSIS,
                 content = "$label finished."
             )
-            multiplayer.recordEvent("Bridge", if (failed) "WARN" else "EXEC", label)
+            state.multiplayer.recordEvent("Bridge", if (failed) "WARN" else "EXEC", label)
         }
     }
 
@@ -122,10 +103,13 @@ fun CyberHubPanel(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text("TokenSaver + FinOps Guard", style = MaterialTheme.typography.labelLarge)
-                    Switch(checked = tokenSaverOn, onCheckedChange = { tokenSaverOn = it })
+                    Switch(
+                        checked = state.tokenSaverOn,
+                        onCheckedChange = { state.updateTokenSaver(it) }
+                    )
                 }
                 Text(
-                    "Used: ${finOpsGuard.totalTokensUsed} tok • Saved: $tokensSavedTotal tok • Comms: ${commsFeed.size}",
+                    "Used: ${state.finOpsGuard.totalTokensUsed} tok • Saved: ${state.tokensSavedTotal} tok • Comms: ${commsFeed.size}",
                     style = MaterialTheme.typography.bodySmall
                 )
             }
@@ -135,8 +119,8 @@ fun CyberHubPanel(
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             CyberRole.entries.forEach { role ->
                 FilterChip(
-                    selected = selectedRole == role,
-                    onClick = { selectedRole = role },
+                    selected = state.selectedRole == role,
+                    onClick = { state.selectedRole = role },
                     label = { Text(role.displayName) }
                 )
             }
@@ -144,87 +128,87 @@ fun CyberHubPanel(
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             AgentHarness.entries.forEach { harness ->
                 FilterChip(
-                    selected = selectedHarness == harness,
-                    onClick = { selectedHarness = harness },
+                    selected = state.selectedHarness == harness,
+                    onClick = { state.selectedHarness = harness },
                     label = { Text(harness.displayName) }
                 )
             }
         }
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            selectedRole.quickTemplates.forEach { (title, tpl) ->
-                OutlinedButton(onClick = { prompt = tpl }) { Text(title) }
+            state.selectedRole.quickTemplates.forEach { (title, tpl) ->
+                OutlinedButton(onClick = { state.prompt = tpl }) { Text(title) }
             }
         }
 
         Spacer(Modifier.height(6.dp))
         OutlinedTextField(
-            value = prompt,
-            onValueChange = { prompt = it },
-            label = { Text("Task for ${selectedRole.displayName} or Full 4-Agent Team") },
+            value = state.prompt,
+            onValueChange = { state.prompt = it },
+            label = { Text("Task for ${state.selectedRole.displayName} or Full 4-Agent Team") },
             modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(
                 onClick = {
-                    if (prompt.isNotBlank() && !multiplayer.humanTakeoverActive.value) {
-                        val wrapped = selectedRole.wrapPrompt(prompt)
-                        val compressed = if (tokenSaverOn) tokenSaver.compress(wrapped) else null
+                    val text = state.prompt
+                    if (text.isNotBlank() && !state.multiplayer.humanTakeoverActive.value) {
+                        val wrapped = state.selectedRole.wrapPrompt(text)
+                        val compressed = if (state.tokenSaverOn) state.tokenSaver.compress(wrapped) else null
                         val finalPrompt = compressed?.compressedPrompt ?: wrapped
-                        tokensSavedTotal = tokenSaver.totalTokensSaved
+                        state.tokensSavedTotal = state.tokenSaver.totalTokensSaved
 
-                        val cmd = selectedHarness.buildCommand(finalPrompt, workspaceDir.absolutePath)
-                        val decision = finOpsGuard.checkBeforeDispatch(cmd)
-                        when (decision) {
+                        val cmd = state.selectedHarness.buildCommand(finalPrompt, state.workspaceDir.absolutePath)
+                        when (state.finOpsGuard.checkBeforeDispatch(cmd)) {
                             FinOpsDecision.Allowed -> {
-                                finOpsGuard.recordUsage(selectedHarness, finalPrompt.length, 0)
-                                generatedCommand = cmd
-                                messageBus.post(
-                                    from = selectedRole.displayName,
-                                    to = selectedHarness.displayName,
+                                state.finOpsGuard.recordUsage(state.selectedHarness, finalPrompt.length, 0)
+                                state.generatedCommand = cmd
+                                state.messageBus.post(
+                                    from = state.selectedRole.displayName,
+                                    to = state.selectedHarness.displayName,
                                     type = MessageType.TASK,
-                                    content = prompt,
+                                    content = text,
                                     tokensSaved = compressed?.tokensSaved ?: 0
                                 )
-                                runLive(cmd, "${selectedHarness.displayName} (${selectedRole.displayName})")
+                                runLive(cmd, "${state.selectedHarness.displayName} (${state.selectedRole.displayName})")
                             }
                             is FinOpsDecision.PausedLoopDetected -> {
-                                onPetMoodChange(PetMood.NEEDS_ATTENTION)
-                                generatedCommand = "Paused by FinOps Guard: repeated loop detected."
-                                messageBus.post(selectedRole.displayName, "User", MessageType.PAUSED, generatedCommand)
+                                state.petMood = PetMood.NEEDS_ATTENTION
+                                state.generatedCommand = "Paused by FinOps Guard: repeated loop detected."
+                                state.messageBus.post(state.selectedRole.displayName, "User", MessageType.PAUSED, state.generatedCommand)
                             }
                             is FinOpsDecision.PausedTokenCap -> {
-                                onPetMoodChange(PetMood.NEEDS_ATTENTION)
-                                generatedCommand = "Paused by FinOps Guard: token cap reached."
+                                state.petMood = PetMood.NEEDS_ATTENTION
+                                state.generatedCommand = "Paused by FinOps Guard: token cap reached."
                             }
                             is FinOpsDecision.PausedBudgetExceeded -> {
-                                onPetMoodChange(PetMood.NEEDS_ATTENTION)
-                                generatedCommand = "Paused by FinOps Guard: budget exceeded."
+                                state.petMood = PetMood.NEEDS_ATTENTION
+                                state.generatedCommand = "Paused by FinOps Guard: budget exceeded."
                             }
                         }
                     }
                 },
-                enabled = !isRunningLive,
+                enabled = !state.isRunningLive,
                 modifier = Modifier.weight(1f)
             ) { Text("Run 1 Agent") }
 
             Button(
                 onClick = {
-                    if (prompt.isNotBlank() && !multiplayer.humanTakeoverActive.value) {
-                        onPetMoodChange(PetMood.WORKING)
-                        val script = teamPipeline.runCollaborativePlan(
-                            userTask = prompt,
-                            harness = selectedHarness,
-                            workspacePath = workspaceDir.absolutePath,
-                            useTokenSaver = tokenSaverOn
+                    val text = state.prompt
+                    if (text.isNotBlank() && !state.multiplayer.humanTakeoverActive.value) {
+                        state.petMood = PetMood.WORKING
+                        state.generatedCommand = state.teamPipeline.runCollaborativePlan(
+                            userTask = text,
+                            harness = state.selectedHarness,
+                            workspacePath = state.workspaceDir.absolutePath,
+                            useTokenSaver = state.tokenSaverOn
                         )
-                        tokensSavedTotal = tokenSaver.totalTokensSaved
-                        generatedCommand = script
-                        multiplayer.recordEvent("TeamPipeline", "HANDOFF_4", prompt.take(80))
-                        onPetMoodChange(PetMood.DONE)
+                        state.tokensSavedTotal = state.tokenSaver.totalTokensSaved
+                        state.multiplayer.recordEvent("TeamPipeline", "HANDOFF_4", text.take(80))
+                        state.petMood = PetMood.DONE
                     }
                 },
-                enabled = !isRunningLive,
+                enabled = !state.isRunningLive,
                 modifier = Modifier.weight(1f)
             ) { Text("Run 4-Agent Team") }
         }
@@ -232,25 +216,25 @@ fun CyberHubPanel(
         Spacer(Modifier.height(6.dp))
         Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedButton(onClick = {
-                generatedCommand = TermuxEnvInstaller.bootstrapProotEnvironmentCommand()
+                state.generatedCommand = TermuxEnvInstaller.bootstrapProotEnvironmentCommand()
             }) { Text("1. Debian Proot") }
             OutlinedButton(onClick = {
-                generatedCommand = TermuxEnvInstaller.installFreeAgentsCommand()
+                state.generatedCommand = TermuxEnvInstaller.installFreeAgentsCommand()
             }) { Text("2. Free Agents") }
             OutlinedButton(onClick = {
-                generatedCommand = TermuxEnvInstaller.installAppSecToolsCommand()
+                state.generatedCommand = TermuxEnvInstaller.installAppSecToolsCommand()
             }) { Text("3. AppSec Tools") }
             OutlinedButton(onClick = {
-                val findings = auditor.scanDirectoryOffline(workspaceDir)
-                auditReport = auditor.generateMarkdownReport("MAT Workspace", findings)
-                messageBus.post(
+                val findings = state.auditor.scanDirectoryOffline(state.workspaceDir)
+                state.auditReport = state.auditor.generateMarkdownReport("MAT Workspace", findings)
+                state.messageBus.post(
                     from = "AppSec Auditor",
                     to = CyberRole.BLUE_TEAM.displayName,
                     type = if (findings.isNotEmpty()) MessageType.FINDING else MessageType.ANALYSIS,
                     content = "Offline scan found ${findings.size} issues."
                 )
-                onPetMoodChange(if (findings.isNotEmpty()) PetMood.ALERT_FOUND else PetMood.DONE)
-                multiplayer.recordEvent("AppSec", "SCAN", "Found ${findings.size} offline issues")
+                state.petMood = if (findings.isNotEmpty()) PetMood.ALERT_FOUND else PetMood.DONE
+                state.multiplayer.recordEvent("AppSec", "SCAN", "Found ${findings.size} offline issues")
             }) { Text("Offline Audit") }
         }
 
@@ -265,7 +249,7 @@ fun CyberHubPanel(
             )
             OutlinedButton(onClick = {
                 if (toolToInstall.isNotBlank()) {
-                    generatedCommand = TermuxEnvInstaller.installAnyToolCommand(toolToInstall)
+                    state.generatedCommand = TermuxEnvInstaller.installAnyToolCommand(toolToInstall)
                     toolToInstall = ""
                 }
             }) { Text("Prep") }
@@ -273,21 +257,7 @@ fun CyberHubPanel(
 
         Spacer(Modifier.height(8.dp))
         LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (liveOutput.isNotBlank()) {
-                item {
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                        Column(Modifier.padding(10.dp)) {
-                            Text(
-                                if (isRunningLive) "Live Output (Running...)" else "Live Output (Done)",
-                                style = MaterialTheme.typography.labelLarge
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(liveOutput, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
-                        }
-                    }
-                }
-            }
-            if (generatedCommand.isNotBlank()) {
+            if (state.liveOutput.isNotBlank()) {
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
                         Column(Modifier.padding(10.dp)) {
@@ -296,14 +266,38 @@ fun CyberHubPanel(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Command Ready", style = MaterialTheme.typography.labelLarge)
-                                Button(
-                                    onClick = { runLive(generatedCommand, "Bridge Exec") },
-                                    enabled = !isRunningLive
-                                ) { Text("▶ Run Live") }
+                                Text(
+                                    if (state.isRunningLive) "Live Output (Running...)" else "Live Output (Done)",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                                OutlinedButton(onClick = { copyText("MAT Output", state.liveOutput) }) { Text("Copy") }
                             }
                             Spacer(Modifier.height(4.dp))
-                            Text(generatedCommand, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                            Text(state.liveOutput, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+            if (state.generatedCommand.isNotBlank()) {
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
+                        Column(Modifier.padding(10.dp)) {
+                            Text("Command Ready", style = MaterialTheme.typography.labelLarge)
+                            Spacer(Modifier.height(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Button(
+                                    onClick = { runLive(state.generatedCommand, "Bridge Exec") },
+                                    enabled = !state.isRunningLive
+                                ) { Text("▶ Live") }
+                                OutlinedButton(onClick = { state.sendToTerminal(state.generatedCommand) }) {
+                                    Text("→ Terminal")
+                                }
+                                OutlinedButton(onClick = { copyText("MAT Command", state.generatedCommand) }) {
+                                    Text("Copy")
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(state.generatedCommand, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -323,10 +317,10 @@ fun CyberHubPanel(
                     }
                 }
             }
-            if (auditReport.isNotBlank()) {
+            if (state.auditReport.isNotBlank()) {
                 item {
                     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                        Text(auditReport, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
+                        Text(state.auditReport, fontFamily = FontFamily.Monospace, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
                     }
                 }
             }
@@ -335,20 +329,22 @@ fun CyberHubPanel(
 }
 
 @Composable
-fun BrowserPreviewPanel(modifier: Modifier = Modifier) {
-    var url by remember { mutableStateOf("http://localhost:8080") }
-    var activeUrl by remember { mutableStateOf(url) }
+fun BrowserPreviewPanel(
+    state: MatAppState,
+    modifier: Modifier = Modifier
+) {
+    var urlInput by remember(state.previewUrl) { mutableStateOf(state.previewUrl) }
 
     Column(modifier = modifier.padding(12.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
-                value = url,
-                onValueChange = { url = it },
+                value = urlInput,
+                onValueChange = { urlInput = it },
                 label = { Text("Localhost or Authorized URL") },
                 singleLine = true,
                 modifier = Modifier.weight(1f)
             )
-            Button(onClick = { activeUrl = url }) { Text("Go") }
+            Button(onClick = { state.updatePreviewUrl(urlInput) }) { Text("Go") }
         }
         Spacer(Modifier.height(8.dp))
         Card(modifier = Modifier.fillMaxSize()) {
@@ -357,10 +353,10 @@ fun BrowserPreviewPanel(modifier: Modifier = Modifier) {
                     WebView(ctx).apply {
                         webViewClient = WebViewClient()
                         settings.javaScriptEnabled = true
-                        loadUrl(activeUrl)
+                        loadUrl(state.previewUrl)
                     }
                 },
-                update = { it.loadUrl(activeUrl) },
+                update = { it.loadUrl(state.previewUrl) },
                 modifier = Modifier.fillMaxSize()
             )
         }
@@ -369,28 +365,28 @@ fun BrowserPreviewPanel(modifier: Modifier = Modifier) {
 
 @Composable
 fun MultiplayerTeamPanel(
-    multiplayer: MultiplayerWorkspace,
+    state: MatAppState,
     modifier: Modifier = Modifier
 ) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
-    val members by multiplayer.members.collectAsState()
-    val events by multiplayer.events.collectAsState()
-    val takeover by multiplayer.humanTakeoverActive.collectAsState()
-    val relayUrl by multiplayer.relayUrl.collectAsState()
+    val members by state.multiplayer.members.collectAsState()
+    val events by state.multiplayer.events.collectAsState()
+    val takeover by state.multiplayer.humanTakeoverActive.collectAsState()
+    val relayUrl by state.multiplayer.relayUrl.collectAsState()
     var peerName by remember { mutableStateOf("") }
-    var relayInput by remember { mutableStateOf(relayUrl) }
+    var relayInput by remember(relayUrl) { mutableStateOf(relayUrl) }
     var syncStatus by remember { mutableStateOf("") }
 
     Column(modifier = modifier.padding(12.dp)) {
-        Text("Multiplayer Room: ${multiplayer.roomCode}", style = MaterialTheme.typography.titleMedium)
+        Text("Multiplayer Room: ${state.multiplayer.roomCode}", style = MaterialTheme.typography.titleMedium)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Human Takeover (Pause Agents)")
-            Switch(checked = takeover, onCheckedChange = { multiplayer.toggleHumanTakeover(it) })
+            Switch(checked = takeover, onCheckedChange = { state.multiplayer.toggleHumanTakeover(it) })
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
@@ -402,7 +398,7 @@ fun MultiplayerTeamPanel(
             )
             Button(onClick = {
                 if (peerName.isNotBlank()) {
-                    multiplayer.addMember(peerName, "Auditor")
+                    state.multiplayer.addMember(peerName, "Auditor")
                     peerName = ""
                 }
             }) { Text("Invite") }
@@ -417,9 +413,9 @@ fun MultiplayerTeamPanel(
                 modifier = Modifier.weight(1f)
             )
             OutlinedButton(onClick = {
-                multiplayer.setRelayUrl(relayInput)
+                state.updateRelayUrl(relayInput)
                 scope.launch {
-                    val res = multiplayer.syncToRelay()
+                    val res = state.multiplayer.syncToRelay()
                     syncStatus = res.fold(
                         onSuccess = { "Synced (HTTP $it)" },
                         onFailure = { "Sync failed: ${it.message}" }
@@ -434,8 +430,8 @@ fun MultiplayerTeamPanel(
         OutlinedButton(onClick = {
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, "Monarch AI Audit Trail ${multiplayer.roomCode}")
-                putExtra(Intent.EXTRA_TEXT, multiplayer.exportMarkdown())
+                putExtra(Intent.EXTRA_SUBJECT, "Monarch AI Audit Trail ${state.multiplayer.roomCode}")
+                putExtra(Intent.EXTRA_TEXT, state.multiplayer.exportMarkdown())
             }
             ctx.startActivity(Intent.createChooser(sendIntent, "Share Audit Trail"))
         }) { Text("Share Audit Trail") }
@@ -448,7 +444,7 @@ fun MultiplayerTeamPanel(
             ) {
                 Text("${m.name} (${m.role})${if (m.isSteering) " [STEERING]" else ""}", style = MaterialTheme.typography.bodyMedium)
                 if (!m.isSteering) {
-                    OutlinedButton(onClick = { multiplayer.transferSteering(m.id) }) { Text("Give Steer") }
+                    OutlinedButton(onClick = { state.multiplayer.transferSteering(m.id) }) { Text("Give Steer") }
                 }
             }
         }

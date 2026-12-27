@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -25,21 +24,15 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import com.monarch.mat.collab.MultiplayerWorkspace
 import com.monarch.mat.feature.models.ModelsPanel
 import com.monarch.mat.feature.terminal.TerminalPanel
 import com.monarch.mat.pets.CompanionPetPill
-import com.monarch.mat.pets.PetMood
 import com.monarch.mat.pets.PetPickerDialog
-import com.monarch.mat.pets.PetSpecies
 import kotlinx.coroutines.launch
 
 private data class DrawerDestination(val index: Int, val emoji: String, val label: String)
@@ -54,30 +47,24 @@ private val DESTINATIONS = listOf(
 )
 
 /**
- * AntiGem-inspired app shell for Monarch AI Terminal (MAT):
- * Navigation drawer sidebar, theme switcher, animated Companion Pet pill,
- * 4-agent Cyber Hub, embedded Termux terminal, multi-file Code Editor,
- * Browser Preview, Multiplayer Team room, and local GGUF model manager.
+ * Cohesive AntiGem-inspired shell for Monarch AI Terminal (MAT) v0.4.0.
+ * All workspace tabs share one hoisted [MatAppState] and one unified
+ * `terminal-home` workspace directory.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MatApp() {
-    var selectedView by remember { mutableIntStateOf(0) }
-    var themeMode by remember { mutableStateOf(MatThemeMode.MIDNIGHT) }
-    var selectedPet by remember { mutableStateOf(PetSpecies.MONARCH) }
-    var petMood by remember { mutableStateOf(PetMood.IDLE) }
-    var showPetPicker by remember { mutableStateOf(false) }
-
-    val multiplayer = remember { MultiplayerWorkspace() }
+    val context = LocalContext.current
+    val appState = remember { MatAppState(context.applicationContext) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
 
-    MaterialTheme(colorScheme = matColorScheme(themeMode)) {
-        if (showPetPicker) {
+    MaterialTheme(colorScheme = matColorScheme(appState.themeMode)) {
+        if (appState.showPetPicker) {
             PetPickerDialog(
-                selected = selectedPet,
-                onSelect = { selectedPet = it },
-                onDismiss = { showPetPicker = false }
+                selected = appState.selectedPet,
+                onSelect = { appState.updatePet(it) },
+                onDismiss = { appState.showPetPicker = false }
             )
         }
 
@@ -88,8 +75,14 @@ fun MatApp() {
                     Column(Modifier.padding(16.dp)) {
                         Text("Monarch AI", style = MaterialTheme.typography.headlineSmall)
                         Text(
-                            "Pocket Cyber & Multi-Agent IDE • v0.2.0",
+                            "Pocket Cyber & Multi-Agent IDE • v0.4.0",
                             style = MaterialTheme.typography.bodySmall
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            "Workspace: terminal-home",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                     HorizontalDivider()
@@ -97,9 +90,9 @@ fun MatApp() {
                     DESTINATIONS.forEach { dest ->
                         NavigationDrawerItem(
                             label = { Text("${dest.emoji}  ${dest.label}") },
-                            selected = selectedView == dest.index,
+                            selected = appState.selectedView == dest.index,
                             onClick = {
-                                selectedView = dest.index
+                                appState.selectedView = dest.index
                                 scope.launch { drawerState.close() }
                             },
                             modifier = Modifier.padding(horizontal = 8.dp)
@@ -107,11 +100,11 @@ fun MatApp() {
                     }
                     HorizontalDivider(Modifier.padding(vertical = 10.dp))
                     NavigationDrawerItem(
-                        label = { Text("${selectedPet.emoji}  Companion Pets (${selectedPet.displayName})") },
+                        label = { Text("${appState.selectedPet.emoji}  Companion Pets (${appState.selectedPet.displayName})") },
                         selected = false,
                         onClick = {
                             scope.launch { drawerState.close() }
-                            showPetPicker = true
+                            appState.showPetPicker = true
                         },
                         modifier = Modifier.padding(horizontal = 8.dp)
                     )
@@ -129,8 +122,8 @@ fun MatApp() {
                     ) {
                         MatThemeMode.entries.forEach { mode ->
                             FilterChip(
-                                selected = themeMode == mode,
-                                onClick = { themeMode = mode },
+                                selected = appState.themeMode == mode,
+                                onClick = { appState.updateTheme(mode) },
                                 label = { Text(mode.label) }
                             )
                         }
@@ -150,16 +143,16 @@ fun MatApp() {
                             Column {
                                 Text("Monarch AI", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    DESTINATIONS[selectedView].label,
+                                    DESTINATIONS[appState.selectedView].label,
                                     style = MaterialTheme.typography.labelSmall
                                 )
                             }
                         },
                         actions = {
                             CompanionPetPill(
-                                species = selectedPet,
-                                mood = petMood,
-                                onClick = { showPetPicker = true }
+                                species = appState.selectedPet,
+                                mood = appState.petMood,
+                                onClick = { appState.showPetPicker = true }
                             )
                             Spacer(Modifier.width(8.dp))
                         }
@@ -171,21 +164,26 @@ fun MatApp() {
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                    when (selectedView) {
+                    when (appState.selectedView) {
                         0 -> CyberHubPanel(
-                            multiplayer = multiplayer,
-                            onPetMoodChange = { petMood = it },
+                            state = appState,
                             modifier = Modifier.fillMaxSize()
                         )
-                        1 -> TerminalPanel(modifier = Modifier.fillMaxSize())
+                        1 -> TerminalPanel(
+                            modifier = Modifier.fillMaxSize(),
+                            pendingCommand = appState.pendingTerminalCommand,
+                            onCommandConsumed = { appState.consumeTerminalCommand() }
+                        )
                         2 -> EditorAuditView(
-                            multiplayer = multiplayer,
-                            onPetMoodChange = { petMood = it },
+                            state = appState,
                             modifier = Modifier.fillMaxSize()
                         )
-                        3 -> BrowserPreviewPanel(modifier = Modifier.fillMaxSize())
+                        3 -> BrowserPreviewPanel(
+                            state = appState,
+                            modifier = Modifier.fillMaxSize()
+                        )
                         4 -> MultiplayerTeamPanel(
-                            multiplayer = multiplayer,
+                            state = appState,
                             modifier = Modifier.fillMaxSize()
                         )
                         5 -> ModelsPanel(modifier = Modifier.fillMaxSize())

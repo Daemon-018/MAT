@@ -5,12 +5,10 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -29,32 +27,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import com.monarch.mat.audit.AppSecAuditor
-import com.monarch.mat.audit.ScopeGuard
-import com.monarch.mat.collab.MultiplayerWorkspace
-import com.monarch.mat.editor.WorkspaceEditor
 import com.monarch.mat.pets.PetMood
-import java.io.File
 
 /**
- * Touch-friendly multi-buffer code editor + offline OWASP/AppSec scanner.
+ * Touch-friendly multi-buffer code editor + offline OWASP/AppSec scanner,
+ * sharing the unified `terminal-home` workspace with the Linux Terminal.
  */
 @Composable
 fun EditorAuditView(
-    multiplayer: MultiplayerWorkspace,
-    onPetMoodChange: (PetMood) -> Unit,
+    state: MatAppState,
     modifier: Modifier = Modifier
 ) {
-    val ctx = LocalContext.current
-    val workspaceDir = remember { File(ctx.filesDir, "workspace").apply { mkdirs() } }
-    val editor = remember { WorkspaceEditor(workspaceDir) }
-    val scopeGuard = remember { ScopeGuard().apply { allowWorkspacePath(workspaceDir.absolutePath) } }
-    val auditor = remember { AppSecAuditor(scopeGuard) }
-
+    val editor = state.editor
     var files by remember { mutableStateOf(editor.listFiles()) }
     var activeBuffer by remember {
         mutableStateOf(
@@ -62,14 +49,17 @@ fun EditorAuditView(
         )
     }
     var newFileName by remember { mutableStateOf("") }
-    var reportText by remember { mutableStateOf("") }
     var statusText by remember { mutableStateOf("") }
 
     Column(modifier = modifier.padding(12.dp)) {
         Text("Code Editor & AppSec Audit", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Shared with Terminal: ${state.workspaceDir.name}/",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Spacer(Modifier.height(6.dp))
 
-        // Open file tabs (AntiGem style)
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -79,9 +69,7 @@ fun EditorAuditView(
                 FilterChip(
                     selected = isSelected,
                     onClick = { activeBuffer = editor.open(f) },
-                    label = {
-                        Text(f.name + if (isSelected && activeBuffer.isDirty) " *" else "")
-                    }
+                    label = { Text(f.name + if (isSelected && activeBuffer.isDirty) " *" else "") }
                 )
             }
         }
@@ -122,16 +110,20 @@ fun EditorAuditView(
                 activeBuffer = editor.save(activeBuffer)
                 files = editor.listFiles()
                 statusText = "Saved ${activeBuffer.name}"
-                multiplayer.recordEvent("Editor", "SAVE", activeBuffer.name)
+                state.multiplayer.recordEvent("Editor", "SAVE", activeBuffer.name)
             }) { Text("Save") }
 
             OutlinedButton(onClick = {
-                val findings = auditor.scanDirectoryOffline(workspaceDir)
-                reportText = auditor.generateMarkdownReport("MAT Workspace", findings)
+                val findings = state.auditor.scanDirectoryOffline(state.workspaceDir)
+                state.auditReport = state.auditor.generateMarkdownReport("MAT Workspace", findings)
                 statusText = "Audit complete: ${findings.size} finding(s)"
-                onPetMoodChange(if (findings.isNotEmpty()) PetMood.ALERT_FOUND else PetMood.DONE)
-                multiplayer.recordEvent("AppSec", "SCAN", "Found ${findings.size} issues")
-            }) { Text("Run AppSec Scan") }
+                state.petMood = if (findings.isNotEmpty()) PetMood.ALERT_FOUND else PetMood.DONE
+                state.multiplayer.recordEvent("AppSec", "SCAN", "Found ${findings.size} issues")
+            }) { Text("AppSec Scan") }
+
+            OutlinedButton(onClick = { state.sendToTerminal("ls -la") }) {
+                Text("→ ls")
+            }
         }
 
         if (statusText.isNotBlank()) {
@@ -139,7 +131,7 @@ fun EditorAuditView(
             Text(statusText, style = MaterialTheme.typography.labelSmall)
         }
 
-        if (reportText.isNotBlank()) {
+        if (state.auditReport.isNotBlank()) {
             Spacer(Modifier.height(8.dp))
             LazyColumn(modifier = Modifier.weight(1f)) {
                 item {
@@ -150,7 +142,7 @@ fun EditorAuditView(
                     ) {
                         Surface(color = MaterialTheme.colorScheme.surfaceVariant) {
                             Text(
-                                text = reportText,
+                                text = state.auditReport,
                                 fontFamily = FontFamily.Monospace,
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(12.dp)

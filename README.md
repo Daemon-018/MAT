@@ -1,19 +1,22 @@
-# Monarch AI (MAT) v0.3.0
+# Monarch AI (MAT) v0.4.0
 
-A pocket-sized Android IDE inspired by AntiGem, built for developers and authorized security auditors who do not own a laptop.
+A cohesive, AntiGem-inspired Android IDE built for developers and authorized security auditors who do not own a laptop.
 
-## Features
-- **AntiGem-Style Navigation Drawer & Themes**: `Midnight Cyber`, `Obsidian Dark`, and `Daylight` themes with a sidebar workspace switcher.
-- **Mini Companion Pets (`CompanionPetPill`, `PetPickerDialog`)**: Animated companion pets (`Monarch` 🦋, `Cyber Owl` 🦉, `Byte Fox` 🦊, `Shield Turtle` 🐢) showing live agent and audit states.
-- **4-Agent Collaborative Pipeline (`AgentMessageBus`, `TeamPipeline`)**: Live inter-agent comms feed connecting **Pro Builder → Red Review → Threat Hunter → Blue Guardian** (strictly defensive/assessment workflows, zero exploit payloads).
-- **Free, Key-Free Agents Only (`AgentHarness`)**: `Antigravity CLI` (`agy`), `OpenCode` (Free), `GitHub Copilot CLI`, `Aider + Ollama`, and `Goose + Ollama`.
-- **In-Built `TokenSaver` + `FinOpsGuard`**: Strips filler phrases, trims oversized logs, caps session tokens, and halts repeated command loops.
-- **Slim Debian `proot-distro` Installer (`TermuxEnvInstaller`)**: One-tap setup for minimal Debian container, free agents, defensive AppSec tools (`semgrep`, `bandit`, `lynis`, `yara`), and any `apt`/`npm`/`pip` tool.
-- **Embedded Linux Terminal (`:feature:terminal`)**: Full Termux terminal view inside the app.
-- **Multi-File Code Editor & Offline AppSec Audit (`WorkspaceEditor`, `AppSecAuditor`)**: File tabs, new/save buffers, scope-locked OWASP/secret scan, and Markdown report generation.
-- **Built-In Browser Preview & Local GGUF Models**: `WebView` preview for localhost/authorized URLs and `:feature:models` GGUF scanner.
-- **Multiplayer Team Room (`MultiplayerWorkspace`)**: Shared room code, teammate invites, steering handoff, human-takeover pause, Android Share Sheet export, and optional HTTP relay sync.
-- **Live In-App Execution Bridge (`LocalCommandBridge`)**: Runs generated commands and free-agent CLI tasks directly in the app workspace with live stdout/stderr streaming and timeout guards.
+## What Makes v0.4.0 Cohesive
+- **Single Unified Workspace (`terminal-home/`)**: Linux Terminal, Code Editor, Offline AppSec Auditor, and Free CLI Agents all share `ShellSessions.workspace(context)` — zero file split.
+- **Hoisted `MatAppState` + `MatPrefs` Persistence**: Theme, Companion Pet, `TokenSaver`, browser URL, and relay URL persist across restarts. Agent comms, FinOps counters, and live outputs stay alive across drawer switches.
+- **Direct PTY Terminal Injection + Extra-Keys Bar**: Tap **`→ Terminal`** on any command card in Cyber Hub to execute inside the live vendored Termux `TerminalSession`, with a touch extra-keys bar (`ESC`, `TAB`, `CTRL+C`, `CTRL+D`, arrows, `|`, `/`, `-`, `~`, `PASTE`, `CLR`).
+
+## Core Features
+- **AntiGem-Style Navigation Drawer & 3 Themes**: `Midnight Cyber`, `Obsidian Dark`, `Daylight`.
+- **Mini Companion Pets (`CompanionPetPill`, `PetPickerDialog`)**: `Monarch` 🦋, `Cyber Owl` 🦉, `Byte Fox` 🦊, `Shield Turtle` 🐢 reacting live to agent/audit states.
+- **4-Agent Collaborative Pipeline (`AgentMessageBus`, `TeamPipeline`)**: `Pro Builder → Red Review → Threat Hunter → Blue Guardian` (defensive assessment & detection engineering only; zero exploit payloads).
+- **Free, Key-Free Agents Only (`AgentHarness`)**: `Antigravity CLI` (`agy`), `OpenCode` (Free), `GitHub Copilot CLI`, `Aider + Ollama`, `Goose + Ollama`.
+- **In-Built `TokenSaver` + `FinOpsGuard`**: Strips filler phrases, head/tail trims logs, caps tokens, and stops repeated loops.
+- **Live Execution Bridge (`LocalCommandBridge`)**: Streams stdout/stderr directly in Cyber Hub with a 120s timeout guard.
+- **Slim Debian `proot-distro` Installer (`TermuxEnvInstaller`)**: One-tap setup for minimal Debian container, free agents, AppSec tools (`semgrep`, `bandit`, `lynis`, `yara`), and any `apt`/`npm`/`pip` package.
+- **Multi-File Code Editor & Offline AppSec Audit**: File tabs, create/save buffers, scope-locked OWASP/secret scan, and Markdown report generation.
+- **Browser Preview, Local GGUF Models & Multiplayer Team**: `WebView` preview, `:feature:models` GGUF scanner, room invites, steering handoff, Share Sheet export, and HTTP POST relay sync.
 
 ## Download
-Grab the latest `app-debug.apk` from [Releases](https://github.com/Daemon-018/MAT/releases).
+Grab `app-debug.apk` from [Releases](https://github.com/Daemon-018/MAT/releases).
