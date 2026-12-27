@@ -5,6 +5,7 @@
 *.dex
 *.class
 bin/
+!app/src/main/assets/bin/
 gen/
 out/
 build/
