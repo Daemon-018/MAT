@@ -7,6 +7,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.monarch.mat.agents.AgentHarness
 import com.monarch.mat.agents.AgentMessageBus
+import com.monarch.mat.agents.ConversationStore
+import com.monarch.mat.agents.EntryKind
 import com.monarch.mat.agents.FinOpsGuard
 import com.monarch.mat.agents.TeamPipeline
 import com.monarch.mat.agents.TokenSaver
@@ -14,6 +16,8 @@ import com.monarch.mat.audit.AppSecAuditor
 import com.monarch.mat.audit.CyberRole
 import com.monarch.mat.audit.ScopeGuard
 import com.monarch.mat.collab.MultiplayerWorkspace
+import com.monarch.mat.editor.CheckpointInfo
+import com.monarch.mat.editor.CheckpointManager
 import com.monarch.mat.editor.WorkspaceEditor
 import com.monarch.mat.feature.terminal.ShellSessions
 import com.monarch.mat.pets.PetMood
@@ -21,10 +25,9 @@ import com.monarch.mat.pets.PetSpecies
 import java.io.File
 
 /**
- * Single hoisted state holder for Monarch AI (MAT).
- * Unifies Terminal, Editor, AppSec Auditor, and Free Agents onto the exact same
- * workspace directory (`ShellSessions.workspace(context)`) and preserves all
- * conversation/comms/FinOps state across drawer navigation.
+ * Single hoisted state holder for Monarch AI (MAT) v0.5.0.
+ * Combines AntiGem-inspired chat history, project checkpoints, unified
+ * `terminal-home` workspace, free agents, FinOps/TokenSaver, and Companion Pets.
  */
 class MatAppState(context: Context) {
 
@@ -34,6 +37,8 @@ class MatAppState(context: Context) {
     val tokenSaver = TokenSaver()
     val finOpsGuard = FinOpsGuard()
     val messageBus = AgentMessageBus()
+    val conversationStore = ConversationStore()
+    val checkpointManager = CheckpointManager(workspaceDir)
     val teamPipeline = TeamPipeline(messageBus, tokenSaver, finOpsGuard)
     val scopeGuard = ScopeGuard().apply { allowWorkspacePath(workspaceDir.absolutePath) }
     val auditor = AppSecAuditor(scopeGuard)
@@ -46,6 +51,11 @@ class MatAppState(context: Context) {
     var petMood by mutableStateOf(PetMood.IDLE)
     var showPetPicker by mutableStateOf(false)
 
+    // Reactive tick bumped whenever conversationStore mutates.
+    var storeTick by mutableIntStateOf(0)
+    var checkpoints by mutableStateOf(checkpointManager.listCheckpoints())
+    var statusBanner by mutableStateOf("")
+
     var selectedHarness by mutableStateOf(AgentHarness.ANTIGRAVITY)
     var selectedRole by mutableStateOf(CyberRole.PRO_BUILDER)
     var tokenSaverOn by mutableStateOf(prefs.tokenSaverOn)
@@ -56,8 +66,6 @@ class MatAppState(context: Context) {
     var auditReport by mutableStateOf("")
     var tokensSavedTotal by mutableIntStateOf(0)
     var previewUrl by mutableStateOf(prefs.lastPreviewUrl)
-
-    // Dispatched into the real embedded Termux PTY TerminalPanel when non-null.
     var pendingTerminalCommand by mutableStateOf<String?>(null)
 
     fun updateTheme(mode: MatThemeMode) {
@@ -85,9 +93,48 @@ class MatAppState(context: Context) {
         prefs.relayUrl = url.trim()
     }
 
-    /**
-     * Switches to the embedded Linux Terminal tab and executes [command] inside the live PTY.
-     */
+    fun newChat(title: String = "New Audit Chat") {
+        conversationStore.createSession(title)
+        selectedView = 0
+        storeTick++
+    }
+
+    fun selectChat(sessionId: String) {
+        conversationStore.selectSession(sessionId)
+        selectedView = 0
+        storeTick++
+    }
+
+    fun deleteChat(sessionId: String) {
+        conversationStore.deleteSession(sessionId)
+        storeTick++
+    }
+
+    fun addChatEntry(
+        kind: EntryKind,
+        sender: String,
+        body: String,
+        command: String? = null,
+        tokensSaved: Int = 0
+    ) {
+        conversationStore.appendEntry(kind, sender, body, command, tokensSaved)
+        storeTick++
+    }
+
+    fun createCheckpoint(label: String = "auto"): CheckpointInfo {
+        val info = checkpointManager.createCheckpoint(label)
+        checkpoints = checkpointManager.listCheckpoints()
+        statusBanner = "Checkpoint saved (${info.fileCount} files)"
+        multiplayer.recordEvent("Checkpoint", "SAVE", "${info.label} (${info.fileCount} files)")
+        return info
+    }
+
+    fun restoreCheckpoint(info: CheckpointInfo) {
+        val count = checkpointManager.restoreCheckpoint(info)
+        statusBanner = "Restored $count file(s) from ${info.label}"
+        multiplayer.recordEvent("Checkpoint", "RESTORE", "${info.label} ($count files)")
+    }
+
     fun sendToTerminal(command: String) {
         if (command.isBlank()) return
         pendingTerminalCommand = command

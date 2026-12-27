@@ -2,6 +2,8 @@ package com.monarch.mat
 
 import com.monarch.mat.agents.AgentHarness
 import com.monarch.mat.agents.AgentMessageBus
+import com.monarch.mat.agents.ConversationStore
+import com.monarch.mat.agents.EntryKind
 import com.monarch.mat.agents.FinOpsDecision
 import com.monarch.mat.agents.FinOpsGuard
 import com.monarch.mat.agents.FinOpsPolicy
@@ -11,6 +13,7 @@ import com.monarch.mat.agents.TokenSaver
 import com.monarch.mat.audit.CyberRole
 import com.monarch.mat.audit.ScopeGuard
 import com.monarch.mat.collab.MultiplayerWorkspace
+import com.monarch.mat.editor.CheckpointManager
 import com.monarch.mat.editor.WorkspaceEditor
 import com.monarch.mat.terminal.TermuxEnvInstaller
 import kotlinx.coroutines.runBlocking
@@ -123,6 +126,34 @@ class MonarchModulesTest {
             assertTrue(res.output.contains("monarch-ok"))
         } finally {
             tmpDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun conversationStore_createsSearchesAndAutoTitles() {
+        val store = ConversationStore()
+        store.createSession("Temp")
+        store.appendEntry(EntryKind.USER, "You", "Audit JWT token handling")
+        assertTrue(store.activeSession().title.contains("Audit JWT"))
+        assertEquals(1, store.searchSessions("JWT").size)
+    }
+
+    @Test
+    fun checkpointManager_snapshotsAndRestoresWorkspace() {
+        val root = kotlin.io.path.createTempDirectory("mat-cp-test").toFile()
+        val workspace = File(root, "terminal-home").apply { mkdirs() }
+        val cpRoot = File(root, ".mat_checkpoints")
+        try {
+            val target = File(workspace, "app.py")
+            target.writeText("v1")
+            val mgr = CheckpointManager(workspace, cpRoot)
+            val snap = mgr.createCheckpoint("before-edit")
+            target.writeText("v2")
+            val restored = mgr.restoreCheckpoint(snap)
+            assertEquals(1, restored)
+            assertEquals("v1", target.readText())
+        } finally {
+            root.deleteRecursively()
         }
     }
 }
