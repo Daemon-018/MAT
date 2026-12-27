@@ -22,6 +22,7 @@ import com.monarch.mat.editor.WorkspaceEditor
 import com.monarch.mat.feature.terminal.ShellSessions
 import com.monarch.mat.pets.PetMood
 import com.monarch.mat.pets.PetSpecies
+import com.monarch.mat.terminal.ScriptAssets
 import java.io.File
 
 /**
@@ -33,11 +34,15 @@ class MatAppState(context: Context) {
 
     val prefs = MatPrefs(context)
     val workspaceDir: File = ShellSessions.workspace(context)
+    val chatsDir: File = File(context.filesDir, "chats").apply { mkdirs() }
+    val backupDir: File = File(workspaceDir, "backups").apply { mkdirs() }
+    val binDir: File = runCatching { ScriptAssets.extractAll(context) }
+        .getOrElse { File(context.filesDir, "bin").apply { mkdirs() } }
 
     val tokenSaver = TokenSaver()
     val finOpsGuard = FinOpsGuard()
     val messageBus = AgentMessageBus()
-    val conversationStore = ConversationStore()
+    val conversationStore = ConversationStore(chatsDir)
     val checkpointManager = CheckpointManager(workspaceDir)
     val teamPipeline = TeamPipeline(messageBus, tokenSaver, finOpsGuard)
     val scopeGuard = ScopeGuard().apply { allowWorkspacePath(workspaceDir.absolutePath) }
@@ -144,5 +149,28 @@ class MatAppState(context: Context) {
 
     fun consumeTerminalCommand() {
         pendingTerminalCommand = null
+    }
+
+    fun cloneRepoToTerminal(repoUrl: String, folderName: String = ""): Boolean {
+        val cmd = ScriptAssets.buildGitCloneCommand(binDir, repoUrl, folderName)
+        if (cmd == null) {
+            statusBanner = "Invalid repo URL or folder name (https:// only)."
+            return false
+        }
+        statusBanner = "Cloning into terminal-home/..."
+        sendToTerminal(cmd)
+        return true
+    }
+
+    fun backupChatsToTerminal() {
+        val cmd = ScriptAssets.buildBackupChatsCommand(binDir, chatsDir, backupDir)
+        statusBanner = "Backing up chats to terminal-home/backups/..."
+        sendToTerminal(cmd)
+    }
+
+    fun restoreLatestChatsToTerminal() {
+        val cmd = ScriptAssets.buildRestoreLatestChatsCommand(binDir, chatsDir, backupDir)
+        statusBanner = "Restoring latest chat backup..."
+        sendToTerminal(cmd)
     }
 }

@@ -1,5 +1,6 @@
 package com.monarch.mat.agents
 
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -30,18 +31,30 @@ data class ChatSession(
 )
 
 /**
- * In-memory conversation manager inspired by AntiGem's chat-engine/history sidebar:
- * supports multiple sessions, new chat, switching, searching, and structured tool cards.
+ * Conversation manager with zero-dependency disk persistence (`*.mat` files in [storageDir]).
+ * Pass `storageDir = null` for pure in-memory usage in tests.
  */
-class ConversationStore {
-
+class ConversationStore(
+    private val storageDir: File? = null
+) {
     private val timeFmt = SimpleDateFormat("HH:mm", Locale.US)
+    private val _sessions = mutableListOf<ChatSession>()
 
-    private val _sessions = mutableListOf(newSessionRecord("Welcome Session"))
     val sessions: List<ChatSession> get() = _sessions.toList()
 
-    var activeSessionId: String = _sessions.first().id
+    var activeSessionId: String = ""
         private set
+
+    init {
+        storageDir?.mkdirs()
+        loadAllFromDisk()
+        if (_sessions.isEmpty()) {
+            val initial = newSessionRecord("Welcome Session")
+            _sessions.add(initial)
+            saveSessionToDisk(initial)
+        }
+        activeSessionId = _sessions.first().id
+    }
 
     fun activeSession(): ChatSession =
         _sessions.firstOrNull { it.id == activeSessionId } ?: _sessions.first()
@@ -50,6 +63,7 @@ class ConversationStore {
         val created = newSessionRecord(title)
         _sessions.add(0, created)
         activeSessionId = created.id
+        saveSessionToDisk(created)
         return created
     }
 
@@ -60,9 +74,13 @@ class ConversationStore {
     }
 
     fun deleteSession(sessionId: String) {
+        storageDir?.let { File(it, "$sessionId.mat").delete() }
         if (_sessions.size <= 1) {
-            _sessions[0] = newSessionRecord("New Audit Chat")
-            activeSessionId = _sessions[0].id
+            val replacement = newSessionRecord("New Audit Chat")
+            _sessions.clear()
+            _sessions.add(replacement)
+            activeSessionId = replacement.id
+            saveSessionToDisk(replacement)
             return
         }
         _sessions.removeAll { it.id == sessionId }
@@ -103,12 +121,25 @@ class ConversationStore {
             } else {
                 current.title
             }
-            _sessions[idx] = current.copy(
+            val updated = current.copy(
                 title = updatedTitle,
                 entries = (current.entries + entry).takeLast(200)
             )
+            _sessions[idx] = updated
+            saveSessionToDisk(updated)
         }
         return entry
+    }
+
+    fun reloadFromDisk() {
+        _sessions.clear()
+        loadAllFromDisk()
+        if (_sessions.isEmpty()) {
+            val initial = newSessionRecord("Welcome Session")
+            _sessions.add(initial)
+            saveSessionToDisk(initial)
+        }
+        activeSessionId = _sessions.first().id
     }
 
     private fun newSessionRecord(title: String): ChatSession = ChatSession(
@@ -117,4 +148,91 @@ class ConversationStore {
         createdAt = timeFmt.format(Date()),
         entries = emptyList()
     )
+
+    private fun escape(value: String): String =
+        value.replace("\\", "\\\\").replace("\t", "\\t").replace("\n", "\\n").replace("\r", "")
+
+    private fun unescape(value: String): String {
+        val out = StringBuilder(value.length)
+        var i = 0
+        while (i < value.length) {
+            val ch = value[i]
+            if (ch == '\\' && i + 1 < value.length) {
+                when (value[i + 1]) {
+                    'n' -> out.append('\n')
+                    't' -> out.append('\t')
+                    '\\' -> out.append('\\')
+                    else -> out.append(value[i + 1])
+                }
+                i += 2
+            } else {
+                out.append(ch)
+                i++
+            }
+        }
+        return out.toString()
+    }
+
+    private fun saveSessionToDisk(session: ChatSession) {
+        val dir = storageDir ?: return
+        dir.mkdirs()
+        val file = File(dir, "${session.id}.mat")
+        val content = buildString {
+            appendLine("SESSION\t${escape(session.id)}\t${escape(session.title)}\t${escape(session.createdAt)}")
+            session.entries.forEach { e ->
+                appendLine(
+                    listOf(
+                        "ENTRY",
+                        escape(e.id),
+                        escape(e.timestamp),
+                        e.kind.name,
+                        escape(e.sender),
+                        escape(e.body),
+                        escape(e.command.orEmpty()),
+                        e.tokensSaved.toString()
+                    ).joinToString("\t")
+                )
+            }
+        }
+        file.writeText(content)
+    }
+
+    private fun loadAllFromDisk() {
+        val dir = storageDir ?: return
+        if (!dir.exists()) return
+        val files = dir.listFiles { f -> f.isFile && f.extension == "mat" }
+            ?.sortedByDescending { it.lastModified() }
+            ?: return
+
+        files.forEach { file ->
+            runCatching {
+                val lines = file.readLines()
+                val header = lines.firstOrNull()?.split('\t') ?: return@runCatching
+                if (header.size < 4 || header[0] != "SESSION") return@runCatching
+                val entries = lines.drop(1).mapNotNull { line ->
+                    val p = line.split('\t')
+                    if (p.size < 8 || p[0] != "ENTRY") return@mapNotNull null
+                    val kind = EntryKind.entries.firstOrNull { it.name == p[3] } ?: EntryKind.AGENT
+                    val cmd = unescape(p[6]).ifEmpty { null }
+                    ChatEntry(
+                        id = unescape(p[1]),
+                        timestamp = unescape(p[2]),
+                        kind = kind,
+                        sender = unescape(p[4]),
+                        body = unescape(p[5]),
+                        command = cmd,
+                        tokensSaved = p[7].toIntOrNull() ?: 0
+                    )
+                }
+                _sessions.add(
+                    ChatSession(
+                        id = unescape(header[1]),
+                        title = unescape(header[2]),
+                        createdAt = unescape(header[3]),
+                        entries = entries
+                    )
+                )
+            }
+        }
+    }
 }

@@ -1,9 +1,11 @@
-# Monarch AI (MAT) v0.5.0
+# Monarch AI (MAT) v0.6.0
 
 An AntiGem/Eta-inspired pocket cyber & multi-agent Android IDE built for developers and authorized security auditors who do not own a laptop.
 
 ## Inspired by AntiGem's Architecture (`v0.5.0`)
 - **Eta-Style Chat Feed & Floating Pill Composer**: Right-aligned user bubbles, readable open replies, inline agent handoff cards, actionable tool cards (`▶ Live`, `→ Termux`, `Copy`), and Role/Agent selector chips inside the composer.
+- **Disk-Persisted Chat Transcripts (`ConversationStore`)**: Sessions save to `filesDir/chats/*.mat` and reload across restarts, with delete, search, and Backup/Restore scripts.
+- **Bundled `assets/bin/` Scripts (`ScriptAssets`)**: Extracts `git_clone.sh`, `backup_chats.sh`, and `restore_chats.sh` with strict `https://` URL and folder-name validation.
 - **Floating Circular Header + Searchable History Drawer**: Circular `☰` & `+` controls, live `● <Agent> • <View>` subtitle, animated `CompanionPetPill`, searchable `ConversationStore` chat history, and instant `+ New` chat.
 - **Project Checkpoints (`CheckpointManager`)**: Automatic snapshots before agent/team runs and one-tap **Restore** from the drawer so you can undo changes safely.
 - **Pure Black AMOLED + 3 More Themes**: `Midnight`, `Pure Black` (`#000000` OLED battery saver), `Dark`, and `Light` — persisted via `MatPrefs`.

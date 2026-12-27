@@ -70,6 +70,7 @@ fun MatApp() {
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     var historyQuery by remember { mutableStateOf("") }
+    var cloneUrl by remember { mutableStateOf("") }
 
     // Trigger recomposition when conversation store updates.
     @Suppress("UNUSED_VARIABLE")
@@ -142,15 +143,77 @@ fun MatApp() {
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
                         )
                         filteredSessions.forEach { session ->
-                            NavigationDrawerItem(
-                                label = { Text("${session.title} (${session.createdAt})") },
-                                selected = session.id == appState.conversationStore.activeSessionId && appState.selectedView == 0,
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp)
+                            ) {
+                                NavigationDrawerItem(
+                                    label = { Text("${session.title} (${session.createdAt})") },
+                                    selected = session.id == appState.conversationStore.activeSessionId && appState.selectedView == 0,
+                                    onClick = {
+                                        appState.selectChat(session.id)
+                                        scope.launch { drawerState.close() }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                TextButton(onClick = { appState.deleteChat(session.id) }) {
+                                    Text("×")
+                                }
+                            }
+                        }
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        ) {
+                            OutlinedButton(
                                 onClick = {
-                                    appState.selectChat(session.id)
+                                    appState.backupChatsToTerminal()
                                     scope.launch { drawerState.close() }
                                 },
-                                modifier = Modifier.padding(horizontal = 8.dp)
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Backup", style = MaterialTheme.typography.labelSmall) }
+                            OutlinedButton(
+                                onClick = {
+                                    appState.restoreLatestChatsToTerminal()
+                                    scope.launch { drawerState.close() }
+                                },
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Restore", style = MaterialTheme.typography.labelSmall) }
+                        }
+
+                        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+
+                        // Clone GitHub Repo (uses bundled assets/bin/git_clone.sh)
+                        Text(
+                            "Clone Public Repo",
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        ) {
+                            OutlinedTextField(
+                                value = cloneUrl,
+                                onValueChange = { cloneUrl = it },
+                                placeholder = { Text("https://github.com/...") },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f)
                             )
+                            OutlinedButton(onClick = {
+                                if (appState.cloneRepoToTerminal(cloneUrl)) {
+                                    cloneUrl = ""
+                                    scope.launch { drawerState.close() }
+                                }
+                            }) { Text("Clone", style = MaterialTheme.typography.labelSmall) }
                         }
 
                         HorizontalDivider(Modifier.padding(vertical = 8.dp))

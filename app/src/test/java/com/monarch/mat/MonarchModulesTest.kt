@@ -15,6 +15,7 @@ import com.monarch.mat.audit.ScopeGuard
 import com.monarch.mat.collab.MultiplayerWorkspace
 import com.monarch.mat.editor.CheckpointManager
 import com.monarch.mat.editor.WorkspaceEditor
+import com.monarch.mat.terminal.ScriptAssets
 import com.monarch.mat.terminal.TermuxEnvInstaller
 import kotlinx.coroutines.runBlocking
 import java.io.File
@@ -155,5 +156,38 @@ class MonarchModulesTest {
         } finally {
             root.deleteRecursively()
         }
+    }
+
+    @Test
+    fun conversationStore_persistsAcrossReloads() {
+        val dir = kotlin.io.path.createTempDirectory("mat-chats-test").toFile()
+        try {
+            val s1 = ConversationStore(dir)
+            s1.appendEntry(EntryKind.USER, "You", "Review API auth\nline 2")
+            s1.appendEntry(EntryKind.TOOL_CARD, "Builder", "Ready", command = "echo ok\tnow", tokensSaved = 42)
+
+            val s2 = ConversationStore(dir)
+            val loaded = s2.activeSession()
+            assertTrue(loaded.title.contains("Review API auth"))
+            assertEquals(2, loaded.entries.size)
+            assertEquals("Review API auth\nline 2", loaded.entries[0].body)
+            assertEquals("echo ok\tnow", loaded.entries[1].command)
+            assertEquals(42, loaded.entries[1].tokensSaved)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun scriptAssets_validatesHttpsAndFolderNames() {
+        val binDir = File("/tmp/bin")
+        assertTrue(ScriptAssets.isValidHttpsRepoUrl("https://github.com/Daemon-018/MAT.git"))
+        assertFalse(ScriptAssets.isValidHttpsRepoUrl("http://github.com/Daemon-018/MAT.git"))
+        assertFalse(ScriptAssets.isValidHttpsRepoUrl("https://evil.com/a;rm -rf /"))
+        assertEquals("MAT", ScriptAssets.deriveSafeFolderName("https://github.com/Daemon-018/MAT.git"))
+        assertEquals("", ScriptAssets.deriveSafeFolderName("https://github.com/a/b", "../escape"))
+        val cmd = ScriptAssets.buildGitCloneCommand(binDir, "https://github.com/Daemon-018/MAT.git")
+        assertTrue(cmd != null && cmd.contains("git_clone.sh"))
+        assertTrue(ScriptAssets.buildGitCloneCommand(binDir, "http://insecure.example/repo") == null)
     }
 }
